@@ -83,11 +83,24 @@ export default function TaskDetailScreen() {
         onPress: async () => {
           setLoading(true);
           try {
-            await submitTaskCompletion(family.id, myClaim.id);
+            const outcome = await submitTaskCompletion(
+              family.id,
+              myClaim.id,
+              undefined,
+              {
+                autoApprove: Boolean(task?.autoApprove && !task?.requiresPhoto),
+                taskId: task?.id,
+              }
+            );
             setCelebration({
               visible: true,
-              title: 'Quest Crushed!',
-              sub: task ? `Sent to parent for ⭐ +${task.starValue}!` : 'Sent to parent!',
+              title: outcome === 'approved' ? 'Instant Stars! ⚡' : 'Quest Crushed!',
+              sub:
+                outcome === 'approved'
+                  ? `Auto-approved! ⭐ +${task?.starValue ?? 0} stars earned!`
+                  : task
+                    ? `Sent to parent for ⭐ +${task.starValue}!`
+                    : 'Sent to parent!',
             });
           } catch {
             Alert.alert('Error', 'Could not submit. Try again.');

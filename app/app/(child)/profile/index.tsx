@@ -19,6 +19,7 @@ import { useFamilyStore } from '../../../src/stores/familyStore';
 import {
   updateChildProgressDisplayStyle,
   updateChildFuelGaugeTheme,
+  updateChildUiTheme,
 } from '../../../src/services/families';
 import { getChildAchievements } from '../../../src/services/stars';
 import {
@@ -37,6 +38,7 @@ import {
 import type {
   ProgressDisplayStyle,
   FuelGaugeTheme,
+  ChildUiTheme,
   Achievement,
 } from '../../../src/types';
 
@@ -50,6 +52,11 @@ const GAUGE_THEMES: { value: FuelGaugeTheme; label: string; emoji: string }[] = 
   { value: 'rocket', label: 'Rocket', emoji: '🚀' },
   { value: 'potion', label: 'Potion', emoji: '🧪' },
   { value: 'treasure', label: 'Treasure', emoji: '💰' },
+];
+
+const UI_THEMES: { value: ChildUiTheme; label: string; emoji: string; hint: string }[] = [
+  { value: 'playful', label: 'Playful Quest', emoji: '🎨', hint: 'Bright & lively' },
+  { value: 'sleek', label: 'Sleek Pro', emoji: '⚡', hint: 'Clean & teen-friendly' },
 ];
 
 export default function ChildProfileScreen() {
@@ -106,6 +113,18 @@ export default function ChildProfileScreen() {
     [family?.id, child]
   );
 
+  const handleSelectUiTheme = useCallback(
+    async (theme: ChildUiTheme) => {
+      if (!family?.id || !child) return;
+      try {
+        await updateChildUiTheme(family.id, child.id, theme);
+      } catch {
+        Alert.alert('Error', 'Could not save app style.');
+      }
+    },
+    [family?.id, child]
+  );
+
   const handleSwitchProfile = useCallback(() => {
     endSession();
     router.replace('/profiles');
@@ -123,16 +142,19 @@ export default function ChildProfileScreen() {
 
   const rank = getChildRank(child.totalStarsEarned);
   const currentGauge = child.fuelGaugeTheme ?? 'rocket';
+  const isTeenAge = child.ageGroup === '12-14' || child.ageGroup === '15-17';
+  const currentUiTheme: ChildUiTheme = child.uiTheme ?? (isTeenAge ? 'sleek' : 'playful');
+  const isSleek = currentUiTheme === 'sleek';
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={[styles.safe, isSleek && { backgroundColor: colors.ink950 }]} edges={['top']}>
       <ScrollView
-        style={styles.scroll}
+        style={[styles.scroll, isSleek && { backgroundColor: colors.ink50 }]}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Curved Ocean Hero */}
-        <View style={styles.hero}>
+        {/* Curved Hero */}
+        <View style={[styles.hero, isSleek && { backgroundColor: colors.ink950 }]}>
           <View style={styles.avatarRing}>
             <View style={styles.avatarInner}>
               <Text style={styles.avatarEmoji}>{getAvatarEmoji(child.avatarId)}</Text>
@@ -161,6 +183,34 @@ export default function ChildProfileScreen() {
             <View style={styles.statCard}>
               <Text style={styles.statValue}>🔥 {child.currentStreakWeeks}</Text>
               <Text style={styles.statLabel}>Streak</Text>
+            </View>
+          </View>
+
+          {/* App Theme Style Picker (Playful vs Teen Sleek Pro) */}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>App Style</Text>
+            <View style={styles.optionsRow}>
+              {UI_THEMES.map((opt) => {
+                const selected = currentUiTheme === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => void handleSelectUiTheme(opt.value)}
+                    activeOpacity={0.8}
+                    style={[styles.optionChip, selected && styles.optionChipSelected]}
+                  >
+                    <Text style={styles.optionEmoji}>{opt.emoji}</Text>
+                    <Text
+                      style={[
+                        styles.optionLabel,
+                        selected && styles.optionLabelSelected,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </View>
 

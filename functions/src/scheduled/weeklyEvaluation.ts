@@ -103,7 +103,8 @@ async function processChild(
   familyId: string,
   childDoc: admin.firestore.QueryDocumentSnapshot,
   weekStart: Date,
-  weekEnd: Date
+  weekEnd: Date,
+  requireParentConfirm: boolean
 ): Promise<void> {
   const child = childDoc.data() as ChildProfile;
   const childProfileId = childDoc.id;
@@ -211,12 +212,13 @@ async function processChild(
         level: missLevel,
         name: consDef.name,
         description: consDef.description,
+        status: requireParentConfirm ? "pending_confirmation" : "active",
         activatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
       await consBatch.commit();
 
       logger.info(
-        `Consequence "${consDef.name}" (${missLevel}) applied to child ${childProfileId}.`
+        `Consequence "${consDef.name}" (${missLevel}) ${requireParentConfirm ? "staged for parent confirmation" : "applied"} for child ${childProfileId}.`
       );
     }
   }
@@ -258,13 +260,21 @@ async function processChild(
 }
 
 /**
- * Process all children in a single active family.
+ * Process all children in a single active, unpaused family.
  */
 async function processFamily(
   db: admin.firestore.Firestore,
   familyDoc: admin.firestore.QueryDocumentSnapshot
 ): Promise<void> {
-  if (familyDoc.data().isDeleted === true) {
+  const familyData = familyDoc.data();
+  if (familyData.isDeleted === true) {
+    return;
+  }
+
+  // Vacation / Pause Mode: skip evaluation so streaks and consequences are frozen
+  const pausedUntil = familyData.pausedUntil as admin.firestore.Timestamp | null | undefined;
+  if (pausedUntil && pausedUntil.toMillis() > Date.now()) {
+    logger.info(`Family ${familyDoc.id} is paused until ${pausedUntil.toDate().toISOString()}, skipping weekly eval.`);
     return;
   }
 
@@ -272,17 +282,21 @@ async function processFamily(
   const weekStart = getWeekStart(new Date());
   const weekEnd = getWeekEnd(weekStart);
 
-  const childrenSnap = await db
-    .collection(`families/${familyId}/childProfiles`)
-    .get();
+  const [settingsSnap, childrenSnap] = await Promise.all([
+    db.doc(`families/${familyId}/settings/config`).get(),
+    db.collection(`families/${familyId}/childProfiles`).get(),
+  ]);
 
   if (childrenSnap.empty) {
     return;
   }
 
+  const requireParentConfirm =
+    (settingsSnap.data()?.requireParentConfirmForConsequences as boolean | undefined) ?? true;
+
   await Promise.all(
     childrenSnap.docs.map((childDoc) =>
-      processChild(db, familyId, childDoc, weekStart, weekEnd)
+      processChild(db, familyId, childDoc, weekStart, weekEnd, requireParentConfirm)
     )
   );
 }

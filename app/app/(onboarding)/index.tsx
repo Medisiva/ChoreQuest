@@ -18,7 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useForm, Controller } from 'react-hook-form';
-import { completeOnboardingSetup } from '../../src/services/families';
+import { completeOnboardingSetup, joinFamilyWithCode } from '../../src/services/families';
 import { useAuthStore } from '../../src/stores/authStore';
 import AvatarPicker from '../../src/components/shared/AvatarPicker';
 import { colors, spacing, radius, typography, shadows, categoryColors } from '../../src/constants/tokens';
@@ -102,6 +102,32 @@ export default function OnboardingWizard() {
   const [step, setStep] = useState(0);
   const [saving, setSaving] = useState(false);
   const [skippedSteps, setSkippedSteps] = useState<Set<number>>(new Set());
+  const [showJoinCode, setShowJoinCode] = useState(false);
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [joiningFamily, setJoiningFamily] = useState(false);
+
+  const handleJoinWithInvite = useCallback(async () => {
+    const cleaned = inviteCodeInput.trim().toUpperCase();
+    if (cleaned.length !== 6) {
+      Alert.alert('Invalid Code', 'Please enter the 6-character invite code from your partner.');
+      return;
+    }
+    setJoiningFamily(true);
+    try {
+      const joined = await joinFamilyWithCode(
+        cleaned,
+        user?.displayName ?? 'Co-Parent'
+      );
+      setParentProfile(joined.parentProfile);
+      Alert.alert('Welcome!', `You joined ${joined.familyName}!`);
+      router.replace('/profiles');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not join family.';
+      Alert.alert('Could Not Join', msg);
+    } finally {
+      setJoiningFamily(false);
+    }
+  }, [inviteCodeInput, user?.displayName, setParentProfile, router]);
 
   const { control, watch, setValue, getValues } = useForm<OnboardingFormData>({
     defaultValues: DEFAULT_VALUES,
@@ -281,6 +307,43 @@ export default function OnboardingWizard() {
       <TouchableOpacity style={styles.primaryButton} onPress={goNext}>
         <Text style={styles.primaryButtonText}>Next</Text>
       </TouchableOpacity>
+
+      <View style={styles.inviteDivider}>
+        <Text style={styles.inviteOrText}>or joining a partner&apos;s family?</Text>
+      </View>
+
+      {!showJoinCode ? (
+        <TouchableOpacity
+          style={styles.secondaryButton}
+          onPress={() => setShowJoinCode(true)}
+        >
+          <Text style={styles.secondaryButtonText}>🔗 Have an Invite Code? Join Family</Text>
+        </TouchableOpacity>
+      ) : (
+        <View style={styles.inviteBox}>
+          <Text style={styles.fieldLabel}>Enter 6-character invite code</Text>
+          <TextInput
+            style={styles.textInput}
+            placeholder="e.g. X7K9P2"
+            placeholderTextColor={colors.ink400}
+            value={inviteCodeInput}
+            onChangeText={(t) => setInviteCodeInput(t.toUpperCase())}
+            autoCapitalize="characters"
+            maxLength={6}
+          />
+          <TouchableOpacity
+            style={[styles.primaryButton, joiningFamily && { opacity: 0.6 }]}
+            disabled={joiningFamily}
+            onPress={() => void handleJoinWithInvite()}
+          >
+            {joiningFamily ? (
+              <ActivityIndicator color={colors.white} />
+            ) : (
+              <Text style={styles.primaryButtonText}>Join Family</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 
@@ -1107,5 +1170,21 @@ const styles = StyleSheet.create({
     gap: spacing[3],
     marginTop: spacing[6],
     justifyContent: 'flex-end',
+  },
+  inviteDivider: {
+    marginTop: spacing[6],
+    marginBottom: spacing[3],
+    alignItems: 'center',
+  },
+  inviteOrText: {
+    ...typography.caption,
+    color: colors.ink400,
+  },
+  inviteBox: {
+    marginTop: spacing[2],
+    padding: spacing[4],
+    borderRadius: radius.lg,
+    backgroundColor: colors.navy50,
+    gap: spacing[2],
   },
 });

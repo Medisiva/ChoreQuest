@@ -168,6 +168,8 @@ export async function completeOnboardingSetup(
     const childRef = doc(collection(db, 'families', familyId, 'childProfiles'));
     const pinHash = await hashPin(params.child.pin);
 
+    const isTeen = params.child.ageGroup === '12-14' || params.child.ageGroup === '15-17';
+
     batch.set(childRef, {
       familyAccountId: familyId,
       nickname: params.child.nickname.trim(),
@@ -179,7 +181,9 @@ export async function completeOnboardingSetup(
       totalStarsRedeemed: 0,
       weeklyTargetStars: params.child.weeklyTargetStars,
       monthlyTargetStars: params.child.monthlyTargetStars,
-      progressDisplayStyle: 'ProgressBar' as ProgressDisplayStyle,
+      progressDisplayStyle: isTeen ? ('ProgressBar' as ProgressDisplayStyle) : ('FuelGauge' as ProgressDisplayStyle),
+      fuelGaugeTheme: 'rocket',
+      uiTheme: isTeen ? 'sleek' : 'playful',
       currentStreakWeeks: 0,
       consecutiveMissWeeks: 0,
       monthlyConsecutiveMisses: 0,
@@ -200,6 +204,7 @@ export async function completeOnboardingSetup(
   const settingsRef = doc(db, 'families', familyId, 'settings', 'config');
   batch.set(settingsRef, {
     leaderboardEnabled: true,
+    requireParentConfirmForConsequences: true,
     weeklyRequestLimitPerChild,
   });
 
@@ -279,6 +284,8 @@ export async function addChildProfile(
     collection(db, 'families', familyId, 'childProfiles')
   );
 
+  const isTeen = childData.ageGroup === '12-14' || childData.ageGroup === '15-17';
+
   const profileData = {
     familyAccountId: familyId,
     nickname: childData.nickname.trim(),
@@ -290,7 +297,11 @@ export async function addChildProfile(
     totalStarsRedeemed: 0,
     weeklyTargetStars: 20, // Default, parent can change
     monthlyTargetStars: 80,
-    progressDisplayStyle: 'ProgressBar' as ProgressDisplayStyle,
+    progressDisplayStyle: isTeen
+      ? ('ProgressBar' as ProgressDisplayStyle)
+      : ('FuelGauge' as ProgressDisplayStyle),
+    fuelGaugeTheme: 'rocket',
+    uiTheme: isTeen ? 'sleek' : 'playful',
     currentStreakWeeks: 0,
     consecutiveMissWeeks: 0,
     monthlyConsecutiveMisses: 0,
@@ -325,6 +336,92 @@ export async function updateChildFuelGaugeTheme(
 ): Promise<void> {
   const ref = doc(db, 'families', familyId, 'childProfiles', childId);
   await updateDoc(ref, { fuelGaugeTheme });
+}
+
+export async function updateChildUiTheme(
+  familyId: string,
+  childId: string,
+  uiTheme: 'playful' | 'sleek'
+): Promise<void> {
+  const ref = doc(db, 'families', familyId, 'childProfiles', childId);
+  await updateDoc(ref, { uiTheme });
+}
+
+export async function setFamilyPauseMode(
+  familyId: string,
+  pausedUntil: Date | null,
+  pauseReason?: string | null
+): Promise<void> {
+  const ref = doc(db, 'families', familyId);
+  await updateDoc(ref, {
+    pausedUntil: pausedUntil ? Timestamp.fromDate(pausedUntil) : null,
+    pauseReason: pausedUntil ? (pauseReason ?? 'Family Vacation') : null,
+  });
+}
+
+export async function createCoParentInvite(
+  familyId: string
+): Promise<{ code: string; familyName: string; expiresAt: string }> {
+  const { auth, getFunctionsBaseUrl } = await import('./firebase');
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Not authenticated');
+
+  const res = await fetch(`${getFunctionsBaseUrl()}/createFamilyInvite`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ familyId }),
+  });
+
+  const payload = (await res.json()) as {
+    code?: string;
+    familyName?: string;
+    expiresAt?: string;
+    error?: string;
+  };
+  if (!res.ok || !payload.code) {
+    throw new Error(payload.error ?? 'Could not generate invite code');
+  }
+  return {
+    code: payload.code,
+    familyName: payload.familyName ?? 'Family',
+    expiresAt: payload.expiresAt ?? '',
+  };
+}
+
+export async function joinFamilyWithCode(
+  code: string,
+  displayName: string
+): Promise<{ familyId: string; familyName: string; parentProfile: ParentUser }> {
+  const { auth, getFunctionsBaseUrl } = await import('./firebase');
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Not authenticated');
+
+  const res = await fetch(`${getFunctionsBaseUrl()}/joinFamilyWithInvite`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ code, displayName }),
+  });
+
+  const payload = (await res.json()) as {
+    familyId?: string;
+    familyName?: string;
+    parentProfile?: ParentUser;
+    error?: string;
+  };
+  if (!res.ok || !payload.familyId || !payload.parentProfile) {
+    throw new Error(payload.error ?? 'Invalid invite code');
+  }
+  return {
+    familyId: payload.familyId,
+    familyName: payload.familyName ?? 'Family',
+    parentProfile: payload.parentProfile,
+  };
 }
 
 export async function updateChildTargets(

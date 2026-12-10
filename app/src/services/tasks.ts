@@ -33,6 +33,7 @@ export interface CreateTaskData {
   difficulty: Difficulty;
   ageGroupSuggestion: AgeGroup;
   requiresPhoto: boolean;
+  autoApprove?: boolean;
   isMilestone: boolean;
   milestoneSteps?: number;
   starsPerStep?: number;
@@ -74,6 +75,7 @@ export async function createTask(
     difficulty: taskData.difficulty,
     ageGroupSuggestion: taskData.ageGroupSuggestion,
     requiresPhoto: taskData.requiresPhoto,
+    autoApprove: Boolean(taskData.autoApprove && !taskData.requiresPhoto),
     isMilestone: taskData.isMilestone,
     recurrenceType: taskData.recurrenceType,
     createdByParentId: taskData.createdByParentId,
@@ -206,19 +208,37 @@ export async function releaseTask(
 }
 
 /**
- * Marks a claimed task as submitted for parent review.
- * Optionally attaches a photo proof URL.
+ * Marks a claimed task as submitted for parent review, or immediately approved
+ * if the task has `autoApprove` enabled (triggering onTaskClaimApproved instantly).
  */
 export async function submitTaskCompletion(
   familyId: string,
   claimId: string,
-  photoProofUrl?: string
-): Promise<void> {
+  photoProofUrl?: string,
+  options?: { autoApprove?: boolean; taskId?: string }
+): Promise<'approved' | 'submitted'> {
   const ref = taskClaimDocRef(familyId, claimId);
+  const now = Timestamp.now();
+
+  if (options?.autoApprove && !photoProofUrl) {
+    const batch = writeBatch(db);
+    batch.update(ref, {
+      status: 'approved' as ClaimStatus,
+      submittedAt: now,
+      approvedAt: now,
+    });
+    if (options.taskId) {
+      batch.update(taskDocRef(familyId, options.taskId), {
+        activeClaimId: null,
+      });
+    }
+    await batch.commit();
+    return 'approved';
+  }
 
   const updates: Record<string, unknown> = {
     status: 'submitted' as ClaimStatus,
-    submittedAt: Timestamp.now(),
+    submittedAt: now,
   };
 
   if (photoProofUrl) {
@@ -226,6 +246,7 @@ export async function submitTaskCompletion(
   }
 
   await updateDoc(ref, updates);
+  return 'submitted';
 }
 
 /**

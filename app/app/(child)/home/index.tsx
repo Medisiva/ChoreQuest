@@ -182,20 +182,25 @@ export default function ChildHome() {
   const streakBonus = child?.streakBonusStars ?? 10;
   const rank = getChildRank(totalStarsEarned);
 
-  // Default to the lively SVG FuelGauge unless child explicitly picked Countdown/ProgressBar
+  // Default to lively FuelGauge for younger kids and sleek ProgressBar for teens unless overridden
+  const isTeenAge = child?.ageGroup === '12-14' || child?.ageGroup === '15-17';
+  const isSleek = (child?.uiTheme ?? (isTeenAge ? 'sleek' : 'playful')) === 'sleek';
+  const isFamilyPaused = Boolean(
+    family?.pausedUntil && family.pausedUntil.toMillis() > Date.now()
+  );
   const progressStyle: ProgressDisplayStyle =
-    child?.progressDisplayStyle ?? 'FuelGauge';
+    child?.progressDisplayStyle ?? (isSleek ? 'ProgressBar' : 'FuelGauge');
   const gaugeTheme = child?.fuelGaugeTheme ?? 'rocket';
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={[styles.safe, isSleek && { backgroundColor: colors.ink950 }]} edges={['top']}>
       <ScrollView
-        style={styles.scroll}
+        style={[styles.scroll, isSleek && { backgroundColor: colors.ink50 }]}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Curved Cosmic Hero Banner ───────────────────────────── */}
-        <View style={styles.heroBanner}>
+        {/* ── Curved Hero Banner (Cosmic Playful or Teen Sleek Slate) ── */}
+        <View style={[styles.heroBanner, isSleek && { backgroundColor: colors.ink950 }]}>
           <Text style={styles.decorStarTopRight}>✦</Text>
           <Text style={styles.decorStarBottom}>★</Text>
 
@@ -252,6 +257,21 @@ export default function ChildHome() {
 
         {/* ── Overlapping Body Cards ──────────────────────────────── */}
         <View style={styles.body}>
+          {isFamilyPaused && (
+            <View style={styles.streakCard}>
+              <View style={styles.streakLeft}>
+                <Text style={styles.streakEmoji}>🌴</Text>
+                <View>
+                  <Text style={styles.streakTitle}>Vacation Mode On!</Text>
+                  <Text style={styles.streakSub}>
+                    Your streak is safely protected until{' '}
+                    {family?.pausedUntil?.toDate().toLocaleDateString()}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          )}
+
           {/* Weekly Mission Card */}
           <View style={styles.missionCard}>
             <ProgressWidget

@@ -18,6 +18,7 @@ import { useFamilyStore } from '../../../src/stores/familyStore';
 import {
   getChildPeriodStars,
   getChildAccountabilityData,
+  confirmPendingConsequence,
   clearActiveConsequence,
 } from '../../../src/services/stars';
 import { getAvatarEmoji } from '../../../src/constants/badges';
@@ -302,10 +303,15 @@ export default function Accountability() {
   const [selectedChildId, setSelectedChildId] = useState(children[0]?.childId ?? '');
   const [weeklyStars, setWeeklyStars] = useState(0);
   const [monthlyStars, setMonthlyStars] = useState(0);
+  const [pendingConsequences, setPendingConsequences] = useState<ActiveConsequence[]>([]);
   const [childConsequences, setChildConsequences] = useState<ActiveConsequence[]>([]);
   const [history, setHistory] = useState<ConsequenceHistory[]>([]);
   const [weekGrid, setWeekGrid] = useState<WeekLog[]>(() =>
     Array.from({ length: 13 }, (_, i) => ({ weekIndex: i, met: null, missLevel: null }))
+  );
+
+  const isFamilyPaused = Boolean(
+    family?.pausedUntil && family.pausedUntil.toMillis() > Date.now()
   );
 
   useEffect(() => {
@@ -326,6 +332,18 @@ export default function Accountability() {
 
       setWeeklyStars(period.weeklyStars);
       setMonthlyStars(period.monthlyStars);
+
+      setPendingConsequences(
+        acc.pendingConsequences.map((c) => ({
+          consequenceId: c.id,
+          childId: c.childProfileId,
+          name: c.name,
+          description: c.description,
+          missLevel: levelToNumber(c.level),
+          periodType: 'weekly',
+          status: 'active',
+        }))
+      );
 
       setChildConsequences(
         acc.activeConsequences.map((c) => ({
@@ -371,6 +389,19 @@ export default function Accountability() {
     void loadChildData();
   }, [loadChildData]);
 
+  const handleConfirmPending = useCallback(
+    async (consequenceId: string) => {
+      if (!family?.id) return;
+      try {
+        await confirmPendingConsequence(family.id, consequenceId);
+        await loadChildData();
+      } catch {
+        Alert.alert('Error', 'Could not activate consequence.');
+      }
+    },
+    [family?.id, loadChildData]
+  );
+
   const handleMarkDone = useCallback(
     async (consequenceId: string) => {
       if (!family?.id) return;
@@ -404,6 +435,14 @@ export default function Accountability() {
       >
         <Text style={styles.heading}>Accountability</Text>
 
+        {isFamilyPaused && (
+          <View style={styles.pauseBanner}>
+            <Text style={styles.pauseBannerText}>
+              🌴 Vacation / Pause Mode active until {family?.pausedUntil?.toDate().toLocaleDateString()} — streaks &amp; consequences are safely paused.
+            </Text>
+          </View>
+        )}
+
         {/* Child selector tabs */}
         <ChildTabs
           children={children}
@@ -419,6 +458,29 @@ export default function Accountability() {
 
         {/* Streak card */}
         <StreakCard streakWeeks={selectedChild.currentStreakWeeks} />
+
+        {/* Staged consequences awaiting parent confirmation */}
+        {pendingConsequences.map((cons) => (
+          <View key={cons.consequenceId} style={[styles.card, styles.pendingCard]}>
+            <Text style={styles.pendingTag}>⏸️ NEEDS YOUR CONFIRMATION</Text>
+            <Text style={styles.cardTitle}>{cons.name}</Text>
+            <Text style={styles.consequenceDesc}>{cons.description}</Text>
+            <View style={styles.pendingActionsRow}>
+              <TouchableOpacity
+                style={styles.confirmConsBtn}
+                onPress={() => void handleConfirmPending(cons.consequenceId)}
+              >
+                <Text style={styles.confirmConsText}>Activate</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.excuseConsBtn}
+                onPress={() => void handleMarkDone(cons.consequenceId)}
+              >
+                <Text style={styles.excuseConsText}>Excuse (No Penalty)</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))}
 
         {/* Active consequences */}
         {childConsequences.map((cons) => (
@@ -687,5 +749,54 @@ const styles = StyleSheet.create({
     color: colors.ink400,
     textAlign: 'center',
     marginTop: spacing[4],
+  },
+  pauseBanner: {
+    backgroundColor: colors.warningLight,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.goldMid,
+    padding: spacing[3],
+  },
+  pauseBannerText: {
+    ...typography.label,
+    color: colors.amber,
+  },
+  pendingCard: {
+    borderWidth: 2,
+    borderColor: colors.warning,
+    backgroundColor: colors.amberLight,
+  },
+  pendingTag: {
+    ...typography.caption,
+    fontFamily: 'Inter_700Bold',
+    color: colors.warning,
+    marginBottom: spacing[1],
+  },
+  pendingActionsRow: {
+    flexDirection: 'row',
+    gap: spacing[2],
+    marginTop: spacing[3],
+  },
+  confirmConsBtn: {
+    flex: 1,
+    backgroundColor: colors.danger,
+    paddingVertical: spacing[2],
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  confirmConsText: {
+    ...typography.label,
+    color: colors.white,
+  },
+  excuseConsBtn: {
+    flex: 1,
+    backgroundColor: colors.successLight,
+    paddingVertical: spacing[2],
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  excuseConsText: {
+    ...typography.label,
+    color: colors.success,
   },
 });

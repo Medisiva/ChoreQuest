@@ -142,6 +142,11 @@ export default function TaskFeedScreen() {
                     <Text style={styles.milestoneBadgeText}>📊 Multi-step</Text>
                   </View>
                 )}
+                {item.autoApprove && !item.requiresPhoto && (
+                  <View style={styles.instantBadge}>
+                    <Text style={styles.instantBadgeText}>⚡ Instant</Text>
+                  </View>
+                )}
                 <View style={styles.starCoinBadge}>
                   <Text style={styles.starCoinText}>⭐ +{item.starValue}</Text>
                 </View>
@@ -192,11 +197,14 @@ export default function TaskFeedScreen() {
     [getClaimForTask, activeChildId, router, claimingId, handleQuickClaim]
   );
 
+  const isTeenAge = activeChild?.ageGroup === '12-14' || activeChild?.ageGroup === '15-17';
+  const isSleek = (activeChild?.uiTheme ?? (isTeenAge ? 'sleek' : 'playful')) === 'sleek';
+
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.page}>
-        {/* Curved Coral Quest Board Header */}
-        <View style={styles.headerBanner}>
+    <SafeAreaView style={[styles.safe, isSleek && { backgroundColor: colors.ink950 }]} edges={['top']}>
+      <View style={[styles.page, isSleek && { backgroundColor: colors.ink50 }]}>
+        {/* Curved Quest Board Header */}
+        <View style={[styles.headerBanner, isSleek && { backgroundColor: colors.ink950 }]}>
           <View>
             <Text style={styles.heading}>Quest Board 🗺️</Text>
             <Text style={styles.subtitle}>Pick a quest and collect shiny stars!</Text>
@@ -447,6 +455,17 @@ const styles = StyleSheet.create({
     fontFamily: 'Nunito_700Bold',
     fontSize: 11,
     color: colors.purpleDeep,
+  },
+  instantBadge: {
+    paddingHorizontal: spacing[2],
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    backgroundColor: colors.successLight,
+  },
+  instantBadgeText: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 11,
+    color: colors.success,
   },
   starCoinBadge: {
     marginLeft: 'auto',

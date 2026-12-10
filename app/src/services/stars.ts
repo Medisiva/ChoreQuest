@@ -313,6 +313,7 @@ export async function getChildAccountabilityData(
   childProfileId: string
 ): Promise<{
   weeklyLogs: AccountabilityLog[];
+  pendingConsequences: ActiveConsequence[];
   activeConsequences: ActiveConsequence[];
   consequenceHistory: ActiveConsequence[];
 }> {
@@ -337,16 +338,34 @@ export async function getChildAccountabilityData(
   const weeklyLogs = logsSnap.docs.map((d) => d.data());
   const allConsequences = consequencesSnap.docs.map((d) => d.data());
 
-  const activeConsequences = allConsequences.filter((c) => !c.clearedByParentAt);
+  const pendingConsequences = allConsequences.filter(
+    (c) => !c.clearedByParentAt && c.status === 'pending_confirmation'
+  );
+  const activeConsequences = allConsequences.filter(
+    (c) => !c.clearedByParentAt && c.status !== 'pending_confirmation' && c.status !== 'cleared'
+  );
   const consequenceHistory = allConsequences
-    .filter((c) => Boolean(c.clearedByParentAt))
+    .filter((c) => Boolean(c.clearedByParentAt) || c.status === 'cleared')
     .sort((a, b) => b.activatedAt.toMillis() - a.activatedAt.toMillis());
 
-  return { weeklyLogs, activeConsequences, consequenceHistory };
+  return { weeklyLogs, pendingConsequences, activeConsequences, consequenceHistory };
 }
 
 /**
- * Marks an active consequence as cleared by the parent.
+ * Confirms a staged consequence so it becomes active for the child.
+ */
+export async function confirmPendingConsequence(
+  familyId: string,
+  consequenceId: string
+): Promise<void> {
+  const ref = doc(db, 'families', familyId, 'activeConsequences', consequenceId);
+  await updateDoc(ref, {
+    status: 'active',
+  });
+}
+
+/**
+ * Marks an active or pending consequence as cleared/excused by the parent.
  */
 export async function clearActiveConsequence(
   familyId: string,
@@ -354,6 +373,7 @@ export async function clearActiveConsequence(
 ): Promise<void> {
   const ref = doc(db, 'families', familyId, 'activeConsequences', consequenceId);
   await updateDoc(ref, {
+    status: 'cleared',
     clearedByParentAt: Timestamp.now(),
   });
 }

@@ -83,7 +83,8 @@ async function processChild(
   familyId: string,
   childDoc: admin.firestore.QueryDocumentSnapshot,
   monthStart: Date,
-  monthEnd: Date
+  monthEnd: Date,
+  requireParentConfirm: boolean
 ): Promise<void> {
   const child = childDoc.data() as ChildProfile;
   const childProfileId = childDoc.id;
@@ -184,6 +185,7 @@ async function processChild(
         level: missLevel,
         name: consDef.name,
         description: consDef.description,
+        status: requireParentConfirm ? "pending_confirmation" : "active",
         activatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
       await consBatch.commit();
@@ -228,7 +230,14 @@ async function processFamily(
   db: admin.firestore.Firestore,
   familyDoc: admin.firestore.QueryDocumentSnapshot
 ): Promise<void> {
-  if (familyDoc.data().isDeleted === true) {
+  const familyData = familyDoc.data();
+  if (familyData.isDeleted === true) {
+    return;
+  }
+
+  const pausedUntil = familyData.pausedUntil as admin.firestore.Timestamp | null | undefined;
+  if (pausedUntil && pausedUntil.toMillis() > Date.now()) {
+    logger.info(`Family ${familyDoc.id} is paused until ${pausedUntil.toDate().toISOString()}, skipping monthly eval.`);
     return;
   }
 
@@ -237,17 +246,21 @@ async function processFamily(
   const monthStart = getMonthStart(now);
   const monthEnd = getMonthEnd(now);
 
-  const childrenSnap = await db
-    .collection(`families/${familyId}/childProfiles`)
-    .get();
+  const [settingsSnap, childrenSnap] = await Promise.all([
+    db.doc(`families/${familyId}/settings/config`).get(),
+    db.collection(`families/${familyId}/childProfiles`).get(),
+  ]);
 
   if (childrenSnap.empty) {
     return;
   }
 
+  const requireParentConfirm =
+    (settingsSnap.data()?.requireParentConfirmForConsequences as boolean | undefined) ?? true;
+
   await Promise.all(
     childrenSnap.docs.map((childDoc) =>
-      processChild(db, familyId, childDoc, monthStart, monthEnd)
+      processChild(db, familyId, childDoc, monthStart, monthEnd, requireParentConfirm)
     )
   );
 }
