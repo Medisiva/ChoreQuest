@@ -318,6 +318,15 @@ export async function updateChildProgressDisplayStyle(
   await updateDoc(ref, { progressDisplayStyle });
 }
 
+export async function updateChildFuelGaugeTheme(
+  familyId: string,
+  childId: string,
+  fuelGaugeTheme: 'rocket' | 'potion' | 'treasure'
+): Promise<void> {
+  const ref = doc(db, 'families', familyId, 'childProfiles', childId);
+  await updateDoc(ref, { fuelGaugeTheme });
+}
+
 export async function updateChildTargets(
   familyId: string,
   childId: string,

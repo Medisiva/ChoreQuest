@@ -53,3 +53,35 @@ export function getAvatarEmoji(avatarId?: string): string {
   };
   return (avatarId && map[avatarId]) || '😊';
 }
+
+export interface ChildRank {
+  level: number;
+  title: string;
+  nextLevelStars: number;
+  progressPercent: number;
+}
+
+const RANK_TITLES = [
+  'Star Sprout',
+  'Star Scout',
+  'Quest Seeker',
+  'Star Explorer',
+  'Sky Knight',
+  'Galaxy Hero',
+  'Cosmic Legend',
+];
+
+export function getChildRank(totalStarsEarned: number): ChildRank {
+  const stars = Math.max(0, totalStarsEarned);
+  const starsPerLevel = 25;
+  const level = Math.floor(stars / starsPerLevel) + 1;
+  const titleIndex = Math.min(level - 1, RANK_TITLES.length - 1);
+  const progressInLevel = stars % starsPerLevel;
+  return {
+    level,
+    title: RANK_TITLES[titleIndex],
+    nextLevelStars: starsPerLevel - progressInLevel,
+    progressPercent: Math.round((progressInLevel / starsPerLevel) * 100),
+  };
+}
+

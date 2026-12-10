@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useFamilyStore } from '../src/stores/familyStore';
 import { useChildSessionStore } from '../src/stores/childSessionStore';
+import { getAvatarEmoji } from '../src/constants/badges';
 import PinOverlay from '../src/components/shared/PinOverlay';
 import type { ChildProfile } from '../src/types';
 
@@ -85,7 +86,7 @@ export default function ProfileSelector() {
               activeOpacity={0.7}
             >
               <View style={styles.avatarCircle}>
-                <Text style={styles.avatarEmoji}>👤</Text>
+                <Text style={styles.avatarEmoji}>{getAvatarEmoji(parentProfile.avatarId)}</Text>
               </View>
               <Text style={styles.tileName}>
                 {parentProfile.displayName}
@@ -111,7 +112,7 @@ export default function ProfileSelector() {
                   activeOpacity={0.7}
                 >
                   <View style={[styles.avatarCircle, styles.childAvatar]}>
-                    <Text style={styles.avatarEmoji}>😊</Text>
+                    <Text style={styles.avatarEmoji}>{getAvatarEmoji(child.avatarId)}</Text>
                   </View>
                   <Text style={styles.tileName}>{child.nickname}</Text>
                   <Text style={styles.tileLabel}>{child.ageGroup}</Text>

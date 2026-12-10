@@ -1,5 +1,7 @@
-// S10: Child Profile screen (C-09)
-// Avatar, stats, badge showcase, progress display selector, switch profile
+// S10: Child Profile Screen (C-09) — Lively Adventurer Profile
+// Curved ocean-blue hero with Level & Rank, star stats,
+// Weekly Gauge theme picker (Rocket / Potion / Treasure), Progress style picker,
+// Trophy Shelf badges, and 3D Switch Profile button.
 
 import { useMemo, useCallback, useEffect, useState } from 'react';
 import {
@@ -14,15 +16,40 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useChildSessionStore } from '../../../src/stores/childSessionStore';
 import { useFamilyStore } from '../../../src/stores/familyStore';
-import { updateChildProgressDisplayStyle } from '../../../src/services/families';
+import {
+  updateChildProgressDisplayStyle,
+  updateChildFuelGaugeTheme,
+} from '../../../src/services/families';
 import { getChildAchievements } from '../../../src/services/stars';
-import { BADGE_CATALOG, getAvatarEmoji } from '../../../src/constants/badges';
-import type { ProgressDisplayStyle, Achievement } from '../../../src/types';
+import {
+  BADGE_CATALOG,
+  getAvatarEmoji,
+  getChildRank,
+} from '../../../src/constants/badges';
+import GameButton from '../../../src/components/child/GameButton';
+import {
+  colors,
+  spacing,
+  radius,
+  layout,
+  shadows,
+} from '../../../src/constants/tokens';
+import type {
+  ProgressDisplayStyle,
+  FuelGaugeTheme,
+  Achievement,
+} from '../../../src/types';
 
 const PROGRESS_OPTIONS: { value: ProgressDisplayStyle; label: string; emoji: string }[] = [
-  { value: 'ProgressBar', label: 'Progress Bar', emoji: '📊' },
-  { value: 'Countdown', label: 'Countdown', emoji: '🔢' },
   { value: 'FuelGauge', label: 'Fuel Gauge', emoji: '🚀' },
+  { value: 'ProgressBar', label: 'Star Bar', emoji: '⭐' },
+  { value: 'Countdown', label: 'Countdown', emoji: '🔢' },
+];
+
+const GAUGE_THEMES: { value: FuelGaugeTheme; label: string; emoji: string }[] = [
+  { value: 'rocket', label: 'Rocket', emoji: '🚀' },
+  { value: 'potion', label: 'Potion', emoji: '🧪' },
+  { value: 'treasure', label: 'Treasure', emoji: '💰' },
 ];
 
 export default function ChildProfileScreen() {
@@ -64,6 +91,21 @@ export default function ChildProfileScreen() {
     [family?.id, child]
   );
 
+  const handleSelectGaugeTheme = useCallback(
+    async (theme: FuelGaugeTheme) => {
+      if (!family?.id || !child) return;
+      try {
+        await updateChildFuelGaugeTheme(family.id, child.id, theme);
+        if (child.progressDisplayStyle !== 'FuelGauge') {
+          await updateChildProgressDisplayStyle(family.id, child.id, 'FuelGauge');
+        }
+      } catch {
+        Alert.alert('Error', 'Could not save gauge theme.');
+      }
+    },
+    [family?.id, child]
+  );
+
   const handleSwitchProfile = useCallback(() => {
     endSession();
     router.replace('/profiles');
@@ -71,139 +113,331 @@ export default function ChildProfileScreen() {
 
   if (!child) {
     return (
-      <SafeAreaView style={styles.container}>
-        <Text style={styles.notFound}>Profile not found</Text>
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.notFoundBox}>
+          <Text style={styles.notFound}>Profile not found</Text>
+        </View>
       </SafeAreaView>
     );
   }
 
+  const rank = getChildRank(child.totalStarsEarned);
+  const currentGauge = child.fuelGaugeTheme ?? 'rocket';
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Avatar & Name */}
-        <View style={styles.header}>
-          <View style={styles.avatarCircle}>
-            <Text style={styles.avatarEmoji}>{getAvatarEmoji(child.avatarId)}</Text>
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Curved Ocean Hero */}
+        <View style={styles.hero}>
+          <View style={styles.avatarRing}>
+            <View style={styles.avatarInner}>
+              <Text style={styles.avatarEmoji}>{getAvatarEmoji(child.avatarId)}</Text>
+            </View>
           </View>
           <Text style={styles.name}>{child.nickname}</Text>
-          <Text style={styles.ageGroup}>Age {child.ageGroup}</Text>
+          <View style={styles.rankBadge}>
+            <Text style={styles.rankBadgeText}>
+              ⚡ LVL {rank.level} · {rank.title.toUpperCase()}
+            </Text>
+          </View>
+          <Text style={styles.ageSub}>Age {child.ageGroup} Adventurer</Text>
         </View>
 
-        {/* Star Stats */}
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statValue}>⭐ {child.starBalance}</Text>
-            <Text style={styles.statLabel}>Balance</Text>
+        <View style={styles.body}>
+          {/* Star Stats */}
+          <View style={styles.statsRow}>
+            <View style={styles.statCard}>
+              <Text style={styles.statValue}>⭐ {child.starBalance}</Text>
+              <Text style={styles.statLabel}>Balance</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statValue}>{child.totalStarsEarned}</Text>
+              <Text style={styles.statLabel}>Earned</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Text style={styles.statValue}>🔥 {child.currentStreakWeeks}</Text>
+              <Text style={styles.statLabel}>Streak</Text>
+            </View>
           </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statValue}>{child.totalStarsEarned}</Text>
-            <Text style={styles.statLabel}>Total Earned</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statValue}>{child.totalStarsRedeemed}</Text>
-            <Text style={styles.statLabel}>Redeemed</Text>
-          </View>
-        </View>
 
-        {/* Streak */}
-        {child.currentStreakWeeks > 0 && (
-          <View style={styles.streakCard}>
-            <Text style={styles.streakEmoji}>🔥</Text>
-            <Text style={styles.streakText}>{child.currentStreakWeeks} week streak!</Text>
-          </View>
-        )}
-
-        {/* Weekly Targets */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Weekly Target</Text>
-          <Text style={styles.targetValue}>⭐ {child.weeklyTargetStars} stars per week</Text>
-          <Text style={styles.targetValue}>⭐ {child.monthlyTargetStars} stars per month</Text>
-        </View>
-
-        {/* Progress Display Style */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>How do you want to see your progress?</Text>
-          <View style={styles.progressOptions}>
-            {PROGRESS_OPTIONS.map((opt) => (
-              <TouchableOpacity
-                key={opt.value}
-                onPress={() => handleSelectProgressStyle(opt.value)}
-                activeOpacity={0.7}
-                style={[
-                  styles.progressChip,
-                  child.progressDisplayStyle === opt.value && styles.progressChipSelected,
-                ]}
-              >
-                <Text style={styles.progressEmoji}>{opt.emoji}</Text>
-                <Text
-                  style={[
-                    styles.progressLabel,
-                    child.progressDisplayStyle === opt.value && styles.progressLabelSelected,
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-
-        {/* Badges Showcase */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>My Badges ({achievements.length})</Text>
-          <View style={styles.badgeRow}>
-            {achievements.length > 0 ? (
-              achievements.map((ach) => {
-                const meta = BADGE_CATALOG[ach.badgeId];
+          {/* Animated Gauge Theme Picker */}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Choose Your Weekly Gauge</Text>
+            <View style={styles.optionsRow}>
+              {GAUGE_THEMES.map((opt) => {
+                const selected = currentGauge === opt.value;
                 return (
-                  <View key={ach.id} style={styles.progressChip}>
-                    <Text style={styles.progressEmoji}>{meta?.emoji ?? '🏆'}</Text>
-                    <Text style={styles.progressLabel}>{meta?.name ?? ach.badgeId}</Text>
-                  </View>
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => void handleSelectGaugeTheme(opt.value)}
+                    activeOpacity={0.8}
+                    style={[styles.optionChip, selected && styles.optionChipSelected]}
+                  >
+                    <Text style={styles.optionEmoji}>{opt.emoji}</Text>
+                    <Text
+                      style={[
+                        styles.optionLabel,
+                        selected && styles.optionLabelSelected,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
                 );
-              })
+              })}
+            </View>
+          </View>
+
+          {/* Progress Style Picker */}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Progress Style</Text>
+            <View style={styles.optionsRow}>
+              {PROGRESS_OPTIONS.map((opt) => {
+                const selected = child.progressDisplayStyle === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => void handleSelectProgressStyle(opt.value)}
+                    activeOpacity={0.8}
+                    style={[styles.optionChip, selected && styles.optionChipSelected]}
+                  >
+                    <Text style={styles.optionEmoji}>{opt.emoji}</Text>
+                    <Text
+                      style={[
+                        styles.optionLabel,
+                        selected && styles.optionLabelSelected,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Trophy Showcase */}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>
+              My Trophies ({achievements.length} / 15)
+            </Text>
+            {achievements.length > 0 ? (
+              <View style={styles.trophyGrid}>
+                {achievements.map((ach) => {
+                  const meta = BADGE_CATALOG[ach.badgeId];
+                  return (
+                    <View key={ach.id} style={styles.trophyTile}>
+                      <Text style={styles.trophyEmoji}>{meta?.emoji ?? '🏆'}</Text>
+                      <Text style={styles.trophyName} numberOfLines={2}>
+                        {meta?.name ?? ach.badgeId}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
             ) : (
-              <Text style={styles.badgePlaceholder}>🏆 Complete quests to unlock badges!</Text>
+              <Text style={styles.emptyTrophy}>
+                🏆 Complete quests to unlock shiny trophies!
+              </Text>
             )}
           </View>
-        </View>
 
-        {/* Switch Profile */}
-        <TouchableOpacity style={styles.switchButton} onPress={handleSwitchProfile}>
-          <Text style={styles.switchText}>Switch Profile</Text>
-        </TouchableOpacity>
+          <GameButton
+            emoji="🔄"
+            label="Switch Profile"
+            backgroundColor={colors.royalBlue}
+            shadowColor={colors.royalBlueDark}
+            onPress={handleSwitchProfile}
+          />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F0F9FF' },
-  notFound: { fontFamily: 'Inter_400Regular', fontSize: 16, color: '#555555', textAlign: 'center', marginTop: 100 },
-  content: { padding: 24, paddingBottom: 48, alignItems: 'center' },
-  header: { alignItems: 'center', marginBottom: 24 },
-  avatarCircle: { width: 96, height: 96, borderRadius: 48, backgroundColor: '#FFFFFF', justifyContent: 'center', alignItems: 'center', marginBottom: 12, shadowOffset: { width: 0, height: 4 }, shadowRadius: 12, shadowOpacity: 0.1, shadowColor: 'rgba(26,62,110,0.12)' },
-  avatarEmoji: { fontSize: 48 },
-  name: { fontFamily: 'Nunito_800ExtraBold', fontSize: 28, color: '#1A1A2E' },
-  ageGroup: { fontFamily: 'Inter_400Regular', fontSize: 14, color: '#9CA3AF', marginTop: 4 },
-  statsRow: { flexDirection: 'row', gap: 12, marginBottom: 20 },
-  statCard: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 12, padding: 14, alignItems: 'center' },
-  statValue: { fontFamily: 'Nunito_700Bold', fontSize: 20, color: '#1A1A2E', marginBottom: 4 },
-  statLabel: { fontFamily: 'Inter_400Regular', fontSize: 12, color: '#9CA3AF' },
-  streakCard: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FEF3C7', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, marginBottom: 20 },
-  streakEmoji: { fontSize: 24 },
-  streakText: { fontFamily: 'Nunito_700Bold', fontSize: 16, color: '#92400E' },
-  section: { width: '100%', marginBottom: 20 },
-  sectionTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 16, color: '#1A1A2E', marginBottom: 12 },
-  targetValue: { fontFamily: 'Inter_400Regular', fontSize: 15, color: '#555555', marginBottom: 4 },
-  progressOptions: { flexDirection: 'row', gap: 8 },
-  progressChip: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 12, padding: 14, alignItems: 'center', borderWidth: 2, borderColor: 'transparent' },
-  progressChipSelected: { borderColor: '#4FC3F7' },
-  progressEmoji: { fontSize: 24, marginBottom: 4 },
-  progressLabel: { fontFamily: 'Inter_500Medium', fontSize: 12, color: '#555555' },
-  progressLabelSelected: { color: '#1A3E6E' },
-  badgeRow: { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 20, alignItems: 'center' },
-  badgePlaceholder: { fontFamily: 'Inter_400Regular', fontSize: 14, color: '#9CA3AF' },
-  switchButton: { marginTop: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E8F2FB', borderRadius: 12, paddingVertical: 14, paddingHorizontal: 32 },
-  switchText: { fontFamily: 'Inter_600SemiBold', fontSize: 16, color: '#4A90D9' },
+  safe: {
+    flex: 1,
+    backgroundColor: colors.oceanBlueDark,
+  },
+  scroll: {
+    flex: 1,
+    backgroundColor: colors.cloud,
+  },
+  content: {
+    paddingBottom: layout.tabBarHeight + spacing[6],
+  },
+  notFoundBox: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.cloud,
+  },
+  notFound: {
+    fontFamily: 'Nunito_700Bold',
+    fontSize: 16,
+    color: colors.ink600,
+  },
+  hero: {
+    backgroundColor: colors.oceanBlueDark,
+    paddingTop: spacing[4],
+    paddingBottom: spacing[8],
+    paddingHorizontal: layout.screenPadding,
+    borderBottomLeftRadius: radius.xxl,
+    borderBottomRightRadius: radius.xxl,
+    alignItems: 'center',
+  },
+  avatarRing: {
+    width: 84,
+    height: 84,
+    borderRadius: 28,
+    backgroundColor: colors.goldMid,
+    padding: 4,
+    ...shadows.elevation2,
+  },
+  avatarInner: {
+    flex: 1,
+    borderRadius: 24,
+    backgroundColor: colors.amberLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarEmoji: {
+    fontSize: 44,
+  },
+  name: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 28,
+    color: colors.white,
+    marginTop: spacing[2],
+  },
+  rankBadge: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: spacing[3],
+    paddingVertical: 4,
+    borderRadius: radius.full,
+    marginTop: spacing[1],
+  },
+  rankBadgeText: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 11,
+    color: colors.goldLight,
+    letterSpacing: 0.6,
+  },
+  ageSub: {
+    fontFamily: 'Nunito_600SemiBold',
+    fontSize: 13,
+    color: colors.skyLight,
+    marginTop: spacing[1],
+  },
+  body: {
+    paddingHorizontal: layout.screenPadding,
+    marginTop: -spacing[5],
+    gap: layout.cardGap,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: spacing[2],
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    borderWidth: 2,
+    borderColor: colors.skyLight,
+    paddingVertical: spacing[3],
+    alignItems: 'center',
+    ...shadows.elevation2,
+  },
+  statValue: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 18,
+    color: colors.indigo900,
+  },
+  statLabel: {
+    fontFamily: 'Nunito_700Bold',
+    fontSize: 11,
+    color: colors.ink600,
+    marginTop: 2,
+  },
+  card: {
+    backgroundColor: colors.white,
+    borderRadius: radius.xl,
+    borderWidth: 2,
+    borderColor: colors.skyLight,
+    padding: spacing[4],
+    ...shadows.elevation1,
+  },
+  sectionTitle: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 16,
+    color: colors.indigo900,
+    marginBottom: spacing[3],
+  },
+  optionsRow: {
+    flexDirection: 'row',
+    gap: spacing[2],
+  },
+  optionChip: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing[3],
+    borderRadius: radius.lg,
+    backgroundColor: colors.ink50,
+    borderWidth: 2,
+    borderColor: colors.ink200,
+  },
+  optionChipSelected: {
+    backgroundColor: colors.skyLight,
+    borderColor: colors.royalBlue,
+    borderBottomWidth: 4,
+  },
+  optionEmoji: {
+    fontSize: 24,
+    marginBottom: 4,
+  },
+  optionLabel: {
+    fontFamily: 'Nunito_700Bold',
+    fontSize: 12,
+    color: colors.ink600,
+  },
+  optionLabelSelected: {
+    color: colors.indigo900,
+    fontFamily: 'Nunito_800ExtraBold',
+  },
+  trophyGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing[2],
+  },
+  trophyTile: {
+    width: '30%',
+    backgroundColor: colors.cream,
+    borderRadius: radius.lg,
+    borderWidth: 2,
+    borderColor: colors.goldMid,
+    padding: spacing[2],
+    alignItems: 'center',
+  },
+  trophyEmoji: {
+    fontSize: 26,
+    marginBottom: 4,
+  },
+  trophyName: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 11,
+    color: colors.ink950,
+    textAlign: 'center',
+  },
+  emptyTrophy: {
+    fontFamily: 'Nunito_600SemiBold',
+    fontSize: 13,
+    color: colors.ink600,
+    textAlign: 'center',
+    paddingVertical: spacing[2],
+  },
 });
