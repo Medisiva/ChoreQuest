@@ -46,7 +46,7 @@ export default function RequestWizard() {
   const [starValue, setStarValue] = useState(10);
   const [loading, setLoading] = useState(false);
   const [weeklyCount, setWeeklyCount] = useState(0);
-  const [weeklyLimit, setWeeklyLimit] = useState(3);
+  const [weeklyLimit] = useState(3);
 
   useEffect(() => {
     if (!family || !activeChildId) return;

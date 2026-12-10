@@ -1,134 +1,66 @@
 // Cloud Function trigger — fires on any starTransaction write.
-// Checks 15 badge conditions against the child's data and awards
-// badges that haven't already been earned.
+// 1. Updates /leaderboard/{familyId} for client-initiated bonusStar transactions.
+// 2. Checks all 15 badge conditions (B-01..B-15) against childProfiles stats and
+//    idempotently awards newly earned Achievement documents.
 
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
-
-const db = admin.firestore();
+import { incrementLeaderboardStars } from "../utils/leaderboard";
 
 // ── Types ────────────────────────────────────────────────────────────────────
+
+type BadgeId =
+  | "B-01" | "B-02" | "B-03" | "B-04" | "B-05"
+  | "B-06" | "B-07" | "B-08" | "B-09" | "B-10"
+  | "B-11" | "B-12" | "B-13" | "B-14" | "B-15";
 
 interface StarTransactionData {
   familyAccountId: string;
   childProfileId: string;
   deltaStars: number;
   transactionType: string;
-  reason: string;
+  reason?: string;
   [key: string]: unknown;
-}
-
-interface BadgeDefinition {
-  id: string;
-  name: string;
-  description: string;
-  check: (context: BadgeContext) => boolean;
 }
 
 interface BadgeContext {
   totalStarsEarned: number;
   starBalance: number;
   totalTasksCompleted: number;
-  currentStreak: number;
+  currentStreakWeeks: number;
   transactionType: string;
-  // Placeholder fields for future badge conditions
   categoryCounts: Record<string, number>;
   weeklyTaskCount: number;
   requestsCompleted: number;
 }
 
-// ── Badge Definitions (placeholder logic) ───────────────────────────────────
+interface BadgeDefinition {
+  id: BadgeId;
+  name: string;
+  check: (context: BadgeContext) => boolean;
+}
+
+// ── Badge Definitions (aligned with app/src/constants/badges.ts) ────────────
 
 const BADGE_DEFINITIONS: BadgeDefinition[] = [
+  { id: "B-01", name: "First Quest", check: (ctx) => ctx.totalTasksCompleted >= 1 },
+  { id: "B-02", name: "High Five", check: (ctx) => ctx.totalTasksCompleted >= 5 },
+  { id: "B-03", name: "Task Master", check: (ctx) => ctx.totalTasksCompleted >= 10 },
+  { id: "B-04", name: "Quarter Century", check: (ctx) => ctx.totalTasksCompleted >= 25 },
+  { id: "B-05", name: "Half Century Hero", check: (ctx) => ctx.totalTasksCompleted >= 50 },
+  { id: "B-06", name: "Centurion", check: (ctx) => ctx.totalTasksCompleted >= 100 },
+  { id: "B-07", name: "On Fire", check: (ctx) => ctx.currentStreakWeeks >= 3 },
+  { id: "B-08", name: "Streak Champion", check: (ctx) => ctx.currentStreakWeeks >= 6 },
+  { id: "B-09", name: "Unstoppable", check: (ctx) => ctx.currentStreakWeeks >= 12 },
+  { id: "B-10", name: "Legend", check: (ctx) => ctx.currentStreakWeeks >= 24 },
+  { id: "B-11", name: "Star Collector", check: (ctx) => ctx.totalStarsEarned >= 50 },
+  { id: "B-12", name: "Star Hoarder", check: (ctx) => ctx.totalStarsEarned >= 100 },
+  { id: "B-13", name: "Constellation", check: (ctx) => ctx.totalStarsEarned >= 500 },
+  { id: "B-14", name: "Weekly Champion", check: (ctx) => ctx.weeklyTaskCount >= 7 },
   {
-    id: "firstTask",
-    name: "First Quest",
-    description: "Complete your very first task",
-    check: (ctx) => ctx.totalTasksCompleted >= 1,
-  },
-  {
-    id: "fiveTasks",
-    name: "High Five",
-    description: "Complete 5 tasks",
-    check: (ctx) => ctx.totalTasksCompleted >= 5,
-  },
-  {
-    id: "tenTasks",
-    name: "Task Master",
-    description: "Complete 10 tasks",
-    check: (ctx) => ctx.totalTasksCompleted >= 10,
-  },
-  {
-    id: "twentyFiveTasks",
-    name: "Quarter Century",
-    description: "Complete 25 tasks",
-    check: (ctx) => ctx.totalTasksCompleted >= 25,
-  },
-  {
-    id: "fiftyTasks",
-    name: "Half Century Hero",
-    description: "Complete 50 tasks",
-    check: (ctx) => ctx.totalTasksCompleted >= 50,
-  },
-  {
-    id: "hundredTasks",
-    name: "Centurion",
-    description: "Complete 100 tasks",
-    check: (ctx) => ctx.totalTasksCompleted >= 100,
-  },
-  {
-    id: "streak3",
-    name: "On Fire",
-    description: "Maintain a 3-day streak",
-    check: (ctx) => ctx.currentStreak >= 3,
-  },
-  {
-    id: "streak7",
-    name: "Week Warrior",
-    description: "Maintain a 7-day streak",
-    check: (ctx) => ctx.currentStreak >= 7,
-  },
-  {
-    id: "streak14",
-    name: "Fortnight Force",
-    description: "Maintain a 14-day streak",
-    check: (ctx) => ctx.currentStreak >= 14,
-  },
-  {
-    id: "streak30",
-    name: "Monthly Marvel",
-    description: "Maintain a 30-day streak",
-    check: (ctx) => ctx.currentStreak >= 30,
-  },
-  {
-    id: "fiftyStars",
-    name: "Star Collector",
-    description: "Earn 50 stars total",
-    check: (ctx) => ctx.totalStarsEarned >= 50,
-  },
-  {
-    id: "hundredStars",
-    name: "Star Hoarder",
-    description: "Earn 100 stars total",
-    check: (ctx) => ctx.totalStarsEarned >= 100,
-  },
-  {
-    id: "fiveHundredStars",
-    name: "Constellation",
-    description: "Earn 500 stars total",
-    check: (ctx) => ctx.totalStarsEarned >= 500,
-  },
-  {
-    id: "weeklyChamp",
-    name: "Weekly Champion",
-    description: "Complete 7 tasks in a single week",
-    check: (ctx) => ctx.weeklyTaskCount >= 7,
-  },
-  {
-    id: "allRounder",
+    id: "B-15",
     name: "All-Rounder",
-    description: "Complete tasks in every category",
     check: (ctx) => {
       const categories = ["Household", "Learning", "LifeSkills", "Hobbies"];
       return categories.every((cat) => (ctx.categoryCounts[cat] ?? 0) > 0);
@@ -148,19 +80,24 @@ export const onBadgeEarned = onDocumentCreated(
       return;
     }
 
+    const db = admin.firestore();
     const familyId = event.params.familyId;
-    const { childProfileId } = data;
+    const { childProfileId, deltaStars, transactionType } = data;
 
     if (!childProfileId) {
       logger.info("[onBadgeEarned] No childProfileId on transaction, skipping");
       return;
     }
 
+    // Client-created bonusStar transactions also update the denormalized leaderboard
+    if (transactionType === "bonusStar" && deltaStars > 0) {
+      await incrementLeaderboardStars(db, familyId, childProfileId, deltaStars);
+    }
+
     logger.info(
       `[onBadgeEarned] Checking badge conditions for child ${childProfileId} in family ${familyId}`
     );
 
-    // Read child profile for current stats
     const childRef = db.doc(
       `families/${familyId}/childProfiles/${childProfileId}`
     );
@@ -175,54 +112,51 @@ export const onBadgeEarned = onDocumentCreated(
 
     const childData = childSnap.data() ?? {};
 
-    // Build badge context from child data (placeholder — real data sources TBD)
     const context: BadgeContext = {
-      totalStarsEarned: childData.totalStarsEarned ?? 0,
-      starBalance: childData.starBalance ?? 0,
-      totalTasksCompleted: childData.totalTasksCompleted ?? 0,
-      currentStreak: childData.currentStreak ?? 0,
-      transactionType: data.transactionType,
-      categoryCounts: childData.categoryCounts ?? {},
-      weeklyTaskCount: childData.weeklyTaskCount ?? 0,
-      requestsCompleted: childData.requestsCompleted ?? 0,
+      totalStarsEarned: (childData.totalStarsEarned as number) ?? 0,
+      starBalance: (childData.starBalance as number) ?? 0,
+      totalTasksCompleted: (childData.totalTasksCompleted as number) ?? 0,
+      currentStreakWeeks: (childData.currentStreakWeeks as number) ?? 0,
+      transactionType,
+      categoryCounts:
+        (childData.categoryCounts as Record<string, number> | undefined) ?? {},
+      weeklyTaskCount: (childData.weeklyTaskCount as number) ?? 0,
+      requestsCompleted: (childData.requestsCompleted as number) ?? 0,
     };
 
-    // Read existing achievements to avoid duplicates
     const achievementsSnap = await db
       .collection(`families/${familyId}/achievements`)
       .where("childProfileId", "==", childProfileId)
       .get();
 
     const earnedBadgeIds = new Set(
-      achievementsSnap.docs.map((doc) => doc.data().badgeId)
+      achievementsSnap.docs.map((doc) => doc.data().badgeId as string)
     );
 
-    // Check each badge definition
     const batch = db.batch();
     let badgesAwarded = 0;
 
     for (const badge of BADGE_DEFINITIONS) {
       if (earnedBadgeIds.has(badge.id)) {
-        continue; // Already earned
+        continue;
       }
 
       if (badge.check(context)) {
-        const achievementRef = db
-          .collection(`families/${familyId}/achievements`)
-          .doc();
+        // Deterministic ID ensures idempotency under concurrent triggers
+        const achievementRef = db.doc(
+          `families/${familyId}/achievements/${childProfileId}_${badge.id}`
+        );
 
         batch.set(achievementRef, {
           familyAccountId: familyId,
           childProfileId,
           badgeId: badge.id,
-          badgeName: badge.name,
-          badgeDescription: badge.description,
           earnedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
 
         badgesAwarded++;
         logger.info(
-          `[onBadgeEarned] Awarding badge "${badge.name}" to child ${childProfileId}`
+          `[onBadgeEarned] Awarding badge "${badge.name}" (${badge.id}) to child ${childProfileId}`
         );
       }
     }
@@ -231,10 +165,6 @@ export const onBadgeEarned = onDocumentCreated(
       await batch.commit();
       logger.info(
         `[onBadgeEarned] Awarded ${badgesAwarded} badge(s) to child ${childProfileId}`
-      );
-    } else {
-      logger.info(
-        `[onBadgeEarned] No new badges earned for child ${childProfileId}`
       );
     }
   }

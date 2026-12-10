@@ -1,19 +1,23 @@
 // S10: Child Profile screen (C-09)
 // Avatar, stats, badge showcase, progress display selector, switch profile
 
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useChildSessionStore } from '../../../src/stores/childSessionStore';
 import { useFamilyStore } from '../../../src/stores/familyStore';
-import type { ProgressDisplayStyle } from '../../../src/types';
+import { updateChildProgressDisplayStyle } from '../../../src/services/families';
+import { getChildAchievements } from '../../../src/services/stars';
+import { BADGE_CATALOG, getAvatarEmoji } from '../../../src/constants/badges';
+import type { ProgressDisplayStyle, Achievement } from '../../../src/types';
 
 const PROGRESS_OPTIONS: { value: ProgressDisplayStyle; label: string; emoji: string }[] = [
   { value: 'ProgressBar', label: 'Progress Bar', emoji: '📊' },
@@ -24,11 +28,40 @@ const PROGRESS_OPTIONS: { value: ProgressDisplayStyle; label: string; emoji: str
 export default function ChildProfileScreen() {
   const router = useRouter();
   const { activeChildId, endSession } = useChildSessionStore();
-  const { children } = useFamilyStore();
+  const { family, children } = useFamilyStore();
+  const [achievements, setAchievements] = useState<Achievement[]>([]);
 
   const child = useMemo(
     () => children.find((c) => c.id === activeChildId),
     [children, activeChildId]
+  );
+
+  useEffect(() => {
+    if (!family?.id || !activeChildId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const list = await getChildAchievements(family.id, activeChildId);
+        if (!cancelled) setAchievements(list);
+      } catch (err) {
+        console.warn('[ChildProfile] Failed to load badges:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [family?.id, activeChildId]);
+
+  const handleSelectProgressStyle = useCallback(
+    async (style: ProgressDisplayStyle) => {
+      if (!family?.id || !child) return;
+      try {
+        await updateChildProgressDisplayStyle(family.id, child.id, style);
+      } catch {
+        Alert.alert('Error', 'Could not save display preference.');
+      }
+    },
+    [family?.id, child]
   );
 
   const handleSwitchProfile = useCallback(() => {
@@ -50,7 +83,7 @@ export default function ChildProfileScreen() {
         {/* Avatar & Name */}
         <View style={styles.header}>
           <View style={styles.avatarCircle}>
-            <Text style={styles.avatarEmoji}>😊</Text>
+            <Text style={styles.avatarEmoji}>{getAvatarEmoji(child.avatarId)}</Text>
           </View>
           <Text style={styles.name}>{child.nickname}</Text>
           <Text style={styles.ageGroup}>Age {child.ageGroup}</Text>
@@ -94,6 +127,8 @@ export default function ChildProfileScreen() {
             {PROGRESS_OPTIONS.map((opt) => (
               <TouchableOpacity
                 key={opt.value}
+                onPress={() => handleSelectProgressStyle(opt.value)}
+                activeOpacity={0.7}
                 style={[
                   styles.progressChip,
                   child.progressDisplayStyle === opt.value && styles.progressChipSelected,
@@ -115,9 +150,21 @@ export default function ChildProfileScreen() {
 
         {/* Badges Showcase */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>My Badges</Text>
+          <Text style={styles.sectionTitle}>My Badges ({achievements.length})</Text>
           <View style={styles.badgeRow}>
-            <Text style={styles.badgePlaceholder}>🏆 Badges coming soon!</Text>
+            {achievements.length > 0 ? (
+              achievements.map((ach) => {
+                const meta = BADGE_CATALOG[ach.badgeId];
+                return (
+                  <View key={ach.id} style={styles.progressChip}>
+                    <Text style={styles.progressEmoji}>{meta?.emoji ?? '🏆'}</Text>
+                    <Text style={styles.progressLabel}>{meta?.name ?? ach.badgeId}</Text>
+                  </View>
+                );
+              })
+            ) : (
+              <Text style={styles.badgePlaceholder}>🏆 Complete quests to unlock badges!</Text>
+            )}
           </View>
         </View>
 

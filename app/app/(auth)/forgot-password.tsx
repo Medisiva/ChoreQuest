@@ -50,10 +50,18 @@ export default function ForgotPasswordScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      await resetPassword(data.email);
-      setIsSuccess(true);
-    } catch (err: any) {
-      setError(err.message || 'Email not found. Please check and try again.');
+      const result = await resetPassword(data.email.trim());
+      if (result.success) {
+        setIsSuccess(true);
+      } else {
+        setError(result.message);
+      }
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'Email not found. Please check and try again.';
+      setError(message);
     } finally {
       setIsLoading(false);
     }

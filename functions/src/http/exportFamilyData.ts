@@ -5,8 +5,6 @@ import { onRequest } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
 
-const db = admin.firestore();
-
 export const exportFamilyData = onRequest(async (req, res) => {
   const executionId = `export-${Date.now()}`;
   logger.info(`[${executionId}] Export family data started`);
@@ -16,7 +14,6 @@ export const exportFamilyData = onRequest(async (req, res) => {
     return;
   }
 
-  // Verify auth
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) {
     res.status(401).json({ error: "Unauthorized" });
@@ -24,11 +21,12 @@ export const exportFamilyData = onRequest(async (req, res) => {
   }
 
   try {
+    const db = admin.firestore();
     const token = authHeader.split("Bearer ")[1];
     const decoded = await admin.auth().verifyIdToken(token);
     const uid = decoded.uid;
 
-    const { familyId } = req.body;
+    const { familyId } = req.body as { familyId?: string };
     if (!familyId) {
       res.status(400).json({ error: "familyId required" });
       return;
@@ -42,18 +40,29 @@ export const exportFamilyData = onRequest(async (req, res) => {
     }
 
     const familyData = familyDoc.data();
-    if (!familyData?.memberIds?.includes(uid)) {
+    const memberIds = (familyData?.memberIds as string[] | undefined) ?? [];
+    if (!memberIds.includes(uid)) {
       res.status(403).json({ error: "Not a family member" });
       return;
     }
 
-    // Collect all subcollections
     const subcollections = [
-      "parentUsers", "childProfiles", "tasks", "taskClaims",
-      "starTransactions", "parentStarTransactions", "rewards",
-      "redemptions", "parentRewards", "parentRedemptions",
-      "familyRequests", "consequenceDefinitions", "activeConsequences",
-      "accountabilityLogs", "achievements",
+      "parentUsers",
+      "childProfiles",
+      "settings",
+      "tasks",
+      "taskClaims",
+      "starTransactions",
+      "parentStarTransactions",
+      "rewards",
+      "redemptions",
+      "parentRewards",
+      "parentRedemptions",
+      "familyRequests",
+      "consequenceDefinitions",
+      "activeConsequences",
+      "accountabilityLogs",
+      "achievements",
     ];
 
     const exportData: Record<string, unknown[]> = {
@@ -65,7 +74,14 @@ export const exportFamilyData = onRequest(async (req, res) => {
       exportData[sub] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     }
 
-    logger.info(`[${executionId}] Export complete, ${Object.values(exportData).flat().length} records`);
+    const leaderboardSnap = await db.doc(`leaderboard/${familyId}`).get();
+    exportData.leaderboard = leaderboardSnap.exists
+      ? [{ id: leaderboardSnap.id, ...leaderboardSnap.data() }]
+      : [];
+
+    logger.info(
+      `[${executionId}] Export complete, ${Object.values(exportData).flat().length} records`
+    );
 
     res.status(200).json({
       exportDate: new Date().toISOString(),

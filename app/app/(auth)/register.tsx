@@ -9,11 +9,12 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  type DimensionValue,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useForm, Controller } from 'react-hook-form';
 import { router } from 'expo-router';
-import { signUp, signInWithGoogle, signInWithApple } from '@/services/auth';
+import { signUp } from '@/services/auth';
 
 // Brand colors
 const navy900 = '#1A3E6E';
@@ -36,7 +37,7 @@ type RegisterFormData = {
 function getPasswordStrength(password: string): {
   label: string;
   color: string;
-  width: string;
+  width: DimensionValue;
 } {
   if (password.length === 0) return { label: '', color: ink400, width: '0%' };
   if (password.length < 8) return { label: 'Too short', color: danger, width: '20%' };
@@ -82,11 +83,16 @@ export default function RegisterScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      await signUp(data.email, data.password);
-      // TODO: Navigate to onboarding
-      console.log('Navigate to /(onboarding)/family');
-    } catch (err: any) {
-      setError(err.message || 'Failed to create account. Please try again.');
+      const result = await signUp(data.email.trim(), data.password);
+      if (result.success) {
+        router.replace('/(onboarding)');
+      } else {
+        setError(result.message);
+      }
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to create account. Please try again.';
+      setError(message);
     } finally {
       setIsLoading(false);
     }
@@ -94,28 +100,14 @@ export default function RegisterScreen() {
 
   const handleGoogleSignIn = async () => {
     setIsSocialLoading('google');
-    setError(null);
-    try {
-      await signInWithGoogle();
-      console.log('Navigate to /(onboarding)/family');
-    } catch (err: any) {
-      setError(err.message || 'Google sign-in failed. Please try again.');
-    } finally {
-      setIsSocialLoading(null);
-    }
+    setError('Google sign-in requires configuring an Expo Google OAuth client ID in .env.');
+    setIsSocialLoading(null);
   };
 
   const handleAppleSignIn = async () => {
     setIsSocialLoading('apple');
-    setError(null);
-    try {
-      await signInWithApple();
-      console.log('Navigate to /(onboarding)/family');
-    } catch (err: any) {
-      setError(err.message || 'Apple sign-in failed. Please try again.');
-    } finally {
-      setIsSocialLoading(null);
-    }
+    setError('Apple sign-in requires configuring Apple Authentication in EAS / app.json.');
+    setIsSocialLoading(null);
   };
 
   return (
@@ -251,7 +243,7 @@ export default function RegisterScreen() {
                             styles.strengthBarFill,
                             {
                               backgroundColor: strength.color,
-                              width: strength.width as any,
+                              width: strength.width,
                             },
                           ]}
                         />

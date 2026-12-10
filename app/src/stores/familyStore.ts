@@ -1,22 +1,23 @@
 // S1-10: familyStore (Zustand)
-// On auth, opens ONE onSnapshot listener on families/{familyId}.
-// Loads all childProfiles via single getDocs() call.
-// Exposes: family, children[], parentProfile.
-// Only re-queries children if family doc changes (child added/deleted).
+// Subscribes to the family document, parentUsers, and childProfiles so new children,
+// star balances, streaks, and parent stats stay live across all screens.
 
 import { create } from 'zustand';
 import {
-  doc,
   onSnapshot,
-  collection,
   getDocs,
   Unsubscribe,
 } from 'firebase/firestore';
-import { db } from '../services/firebase';
+import {
+  familyDocRef,
+  parentUsersRef,
+  childProfilesRef,
+} from '../services/firestore';
 import type { FamilyAccount, ChildProfile, ParentUser } from '../types';
 
 interface FamilyState {
   family: FamilyAccount | null;
+  parents: ParentUser[];
   children: ChildProfile[];
   parentProfile: ParentUser | null;
   loading: boolean;
@@ -27,29 +28,28 @@ interface FamilyState {
     familyId: string,
     parentUid: string
   ) => Unsubscribe;
+  refreshChildren: (familyId: string) => Promise<void>;
   clearFamily: () => void;
 }
 
-export const useFamilyStore = create<FamilyState>((set, get) => ({
+export const useFamilyStore = create<FamilyState>((set) => ({
   family: null,
+  parents: [],
   children: [],
   parentProfile: null,
   loading: true,
   error: null,
 
   subscribeToFamily: (familyId, parentUid) => {
-    set({ loading: true });
+    set({ loading: true, error: null });
 
-    // Single onSnapshot listener on the family document
-    const familyRef = doc(db, 'families', familyId);
-    let previousMemberCount = -1;
-
-    const unsubscribe = onSnapshot(
-      familyRef,
-      async (snapshot) => {
+    const unsubFamily = onSnapshot(
+      familyDocRef(familyId),
+      (snapshot) => {
         if (!snapshot.exists()) {
           set({
             family: null,
+            parents: [],
             children: [],
             parentProfile: null,
             loading: false,
@@ -58,78 +58,58 @@ export const useFamilyStore = create<FamilyState>((set, get) => ({
           return;
         }
 
-        const familyData = {
-          id: snapshot.id,
-          ...snapshot.data(),
-        } as FamilyAccount;
-
-        // Load parent profile
-        try {
-          const parentRef = doc(
-            db,
-            'families',
-            familyId,
-            'parentUsers',
-            parentUid
-          );
-          const parentSnap = await getDocs(
-            collection(db, 'families', familyId, 'parentUsers')
-          );
-
-          let parentProfile: ParentUser | null = null;
-          parentSnap.forEach((doc) => {
-            if (doc.id === parentUid) {
-              parentProfile = { id: doc.id, ...doc.data() } as ParentUser;
-            }
-          });
-
-          // Only reload children if member count changed (child added/removed)
-          const currentMemberCount = familyData.memberIds.length;
-          let children = get().children;
-
-          if (
-            currentMemberCount !== previousMemberCount ||
-            children.length === 0
-          ) {
-            const childrenSnap = await getDocs(
-              collection(db, 'families', familyId, 'childProfiles')
-            );
-
-            children = childrenSnap.docs.map(
-              (doc) => ({ id: doc.id, ...doc.data() }) as ChildProfile
-            );
-
-            previousMemberCount = currentMemberCount;
-          }
-
-          set({
-            family: familyData,
-            children,
-            parentProfile,
-            loading: false,
-            error: null,
-          });
-        } catch (error) {
-          console.error('[familyStore] Failed to load family data:', error);
-          set({
-            family: familyData,
-            loading: false,
-            error: 'Failed to load family data.',
-          });
-        }
+        set({
+          family: snapshot.data(),
+          loading: false,
+          error: null,
+        });
       },
       (error) => {
-        console.error('[familyStore] Snapshot error:', error);
+        console.error('[familyStore] Family snapshot error:', error);
         set({ loading: false, error: 'Lost connection to family data.' });
       }
     );
 
-    return unsubscribe;
+    const unsubParents = onSnapshot(
+      parentUsersRef(familyId),
+      (snapshot) => {
+        const parents = snapshot.docs.map((d) => d.data());
+        const parentProfile =
+          parents.find((p) => p.id === parentUid || p.firebaseUid === parentUid) ?? null;
+        set({ parents, parentProfile });
+      },
+      (error) => {
+        console.error('[familyStore] Parents snapshot error:', error);
+      }
+    );
+
+    const unsubChildren = onSnapshot(
+      childProfilesRef(familyId),
+      (snapshot) => {
+        const children = snapshot.docs.map((d) => d.data());
+        set({ children });
+      },
+      (error) => {
+        console.error('[familyStore] Children snapshot error:', error);
+      }
+    );
+
+    return () => {
+      unsubFamily();
+      unsubParents();
+      unsubChildren();
+    };
+  },
+
+  refreshChildren: async (familyId) => {
+    const snap = await getDocs(childProfilesRef(familyId));
+    set({ children: snap.docs.map((d) => d.data()) });
   },
 
   clearFamily: () =>
     set({
       family: null,
+      parents: [],
       children: [],
       parentProfile: null,
       loading: true,

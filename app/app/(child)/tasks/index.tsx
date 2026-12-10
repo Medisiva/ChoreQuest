@@ -125,7 +125,6 @@ export default function TaskFeedScreen() {
         <FlashList
           data={filteredTasks}
           renderItem={renderTaskCard}
-          estimatedItemSize={90}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
         />

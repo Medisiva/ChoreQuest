@@ -1,7 +1,7 @@
 import { onRequest } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
-import * as bcrypt from "bcrypt";
+import * as bcrypt from "bcryptjs";
 import * as crypto from "crypto";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -16,7 +16,7 @@ interface ChildProfileData {
   pinHash: string;
   failedPinAttempts: number;
   lockedUntil: admin.firestore.Timestamp | null;
-  [key: string]: unknown; // allow other fields without casting to any
+  [key: string]: unknown;
 }
 
 interface SessionToken {
@@ -56,8 +56,10 @@ export const verifyChildPin = onRequest(async (req, res) => {
     }
 
     const idToken = authHeader.split("Bearer ")[1];
+    let callerUid: string;
     try {
-      await admin.auth().verifyIdToken(idToken);
+      const decoded = await admin.auth().verifyIdToken(idToken);
+      callerUid = decoded.uid;
     } catch {
       res.status(401).json({ error: "Invalid or expired auth token" });
       return;
@@ -74,8 +76,23 @@ export const verifyChildPin = onRequest(async (req, res) => {
       return;
     }
 
-    // ── Fetch child profile ──────────────────────────────────────────────────
+    // ── Authorize caller belongs to familyId ─────────────────────────────────
     const db = admin.firestore();
+    const parentMemberSnap = await db
+      .doc(`families/${familyId}/parentUsers/${callerUid}`)
+      .get();
+
+    if (!parentMemberSnap.exists) {
+      res.status(403).json({ error: "Not authorized for this family" });
+      logger.warn("verifyChildPin DENIED - caller not in family", {
+        executionId,
+        callerUid,
+        familyId,
+      });
+      return;
+    }
+
+    // ── Fetch child profile ──────────────────────────────────────────────────
     const profileRef = db.doc(
       `families/${familyId}/childProfiles/${childProfileId}`
     );
@@ -103,7 +120,10 @@ export const verifyChildPin = onRequest(async (req, res) => {
     }
 
     // ── Verify PIN ───────────────────────────────────────────────────────────
-    const pinCorrect = await bcrypt.compare(pin, profileData.pinHash);
+    const pinCorrect =
+      typeof profileData.pinHash === "string" &&
+      profileData.pinHash.length > 0 &&
+      (await bcrypt.compare(pin, profileData.pinHash));
 
     if (pinCorrect) {
       // Reset failed attempts via batch (per architecture rule #7)

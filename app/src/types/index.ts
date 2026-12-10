@@ -96,6 +96,11 @@ export interface ChildProfile {
   monthlyConsecutiveMisses: number;
   streakThreshold: number;
   streakBonusStars: number;
+  currentStreakMonths?: number;
+  totalTasksCompleted?: number;
+  categoryCounts?: Record<string, number>;
+  weeklyTaskCount?: number;
+  requestsCompleted?: number;
   createdAt: Timestamp;
   failedPinAttempts: number;
   lockedUntil?: Timestamp;
@@ -119,6 +124,10 @@ export interface Task {
   recurrenceType: RecurrenceType;
   recurrenceDays?: number[];
   deadline?: Timestamp;
+  activeClaimId?: string | null;
+  isInstance?: boolean;
+  sourceTaskId?: string;
+  periodKey?: string;
   createdByParentId: string;
   createdAt: Timestamp;
 }

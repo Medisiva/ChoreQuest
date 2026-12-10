@@ -15,13 +15,11 @@ import {
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withSpring,
   withSequence,
   withTiming,
   SlideInDown,
 } from 'react-native-reanimated';
-import { httpsCallable, getFunctions } from 'firebase/functions';
-import { functions } from '../../services/firebase';
+import { auth, getFunctionsBaseUrl } from '../../services/firebase';
 import type { ChildProfile } from '../../types';
 
 interface PinOverlayProps {
@@ -38,7 +36,6 @@ export default function PinOverlay({
   const [pin, setPin] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [attemptsRemaining, setAttemptsRemaining] = useState(3);
   const [locked, setLocked] = useState(false);
 
   const shakeX = useSharedValue(0);
@@ -69,12 +66,24 @@ export default function PinOverlay({
         setLoading(true);
 
         try {
-          // Call the verifyChildPin Cloud Function
+          const idToken = await auth.currentUser?.getIdToken();
+          if (!idToken) {
+            setError('Session expired. Please sign in again.');
+            triggerShake();
+            setPin('');
+            setLoading(false);
+            return;
+          }
+
+          // Call the verifyChildPin Cloud Function with parent Bearer auth token
           const response = await fetch(
-            `${__DEV__ ? 'http://localhost:5001' : ''}/chorequest-prod/us-central1/verifyChildPin`,
+            `${getFunctionsBaseUrl()}/verifyChildPin`,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
               body: JSON.stringify({
                 familyId: child.familyAccountId,
                 childProfileId: child.id,
@@ -83,22 +92,33 @@ export default function PinOverlay({
             }
           );
 
-          const result = await response.json();
+          const result = (await response.json()) as {
+            success?: boolean;
+            sessionToken?: { token: string; expiresAt: string } | string;
+            locked?: boolean;
+            attemptsRemaining?: number;
+            error?: string;
+          };
 
-          if (result.success) {
-            onSuccess(result.sessionToken);
+          if (result.success && result.sessionToken) {
+            const tokenStr =
+              typeof result.sessionToken === 'string'
+                ? result.sessionToken
+                : result.sessionToken.token;
+            onSuccess(tokenStr);
           } else if (result.locked) {
             setLocked(true);
             setError('Too many attempts. Ask a parent to unlock.');
             triggerShake();
           } else {
-            setAttemptsRemaining(result.attemptsRemaining ?? 0);
+            const remaining = result.attemptsRemaining ?? 0;
             setError(
-              `Wrong PIN. ${result.attemptsRemaining ?? 0} attempt${(result.attemptsRemaining ?? 0) !== 1 ? 's' : ''} remaining.`
+              result.error ??
+                `Wrong PIN. ${remaining} attempt${remaining !== 1 ? 's' : ''} remaining.`
             );
             triggerShake();
           }
-        } catch (err) {
+        } catch {
           setError('Could not verify PIN. Try again.');
           triggerShake();
         }

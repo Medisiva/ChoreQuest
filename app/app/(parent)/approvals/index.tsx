@@ -16,6 +16,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { useTaskStore } from '../../../src/stores/taskStore';
 import { useFamilyStore } from '../../../src/stores/familyStore';
+import {
+  approveTaskClaim,
+  rejectTaskClaim,
+  batchApproveTaskClaims,
+} from '../../../src/services/tasks';
 import type { TaskClaim } from '../../../src/types';
 
 export default function ApprovalQueueScreen() {
@@ -51,11 +56,10 @@ export default function ApprovalQueueScreen() {
   );
 
   const handleApprove = useCallback(async (claim: TaskClaim) => {
+    if (!family) return;
     setLoading(true);
     try {
-      // In Sprint 2, approval triggers onTaskClaimApproved Cloud Function
-      // For now, update the claim status directly
-      console.log('[Approval] Approved claim:', claim.id);
+      await approveTaskClaim(family.id, claim.id, claim.taskId);
       Alert.alert('Approved!', `Stars awarded to ${getChildName(claim.childProfileId)}`);
       setSelectedClaim(null);
     } catch {
@@ -63,17 +67,17 @@ export default function ApprovalQueueScreen() {
     } finally {
       setLoading(false);
     }
-  }, [getChildName]);
+  }, [family, getChildName]);
 
   const handleReject = useCallback(async () => {
-    if (!selectedClaim) return;
+    if (!selectedClaim || !family) return;
     if (!rejectReason.trim()) {
       Alert.alert('Reason Required', 'Please tell the child what to improve.');
       return;
     }
     setLoading(true);
     try {
-      console.log('[Approval] Rejected claim:', selectedClaim.id, 'Reason:', rejectReason);
+      await rejectTaskClaim(family.id, selectedClaim.id, selectedClaim.taskId, rejectReason);
       Alert.alert('Sent back', `${getChildName(selectedClaim.childProfileId)} will be notified.`);
       setSelectedClaim(null);
       setRejectReason('');
@@ -82,9 +86,10 @@ export default function ApprovalQueueScreen() {
     } finally {
       setLoading(false);
     }
-  }, [selectedClaim, rejectReason, getChildName]);
+  }, [selectedClaim, family, rejectReason, getChildName]);
 
   const handleBatchApprove = useCallback(() => {
+    if (!family) return;
     Alert.alert(
       'Approve All',
       `Approve all ${pendingClaims.length} tasks?`,
@@ -92,14 +97,21 @@ export default function ApprovalQueueScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Approve All',
-          onPress: () => {
-            console.log('[Approval] Batch approved:', pendingClaims.length);
-            Alert.alert('Done!', 'All tasks approved.');
+          onPress: async () => {
+            setLoading(true);
+            try {
+              await batchApproveTaskClaims(family.id, pendingClaims);
+              Alert.alert('Done!', 'All tasks approved.');
+            } catch {
+              Alert.alert('Error', 'Could not approve all tasks. Try again.');
+            } finally {
+              setLoading(false);
+            }
           },
         },
       ]
     );
-  }, [pendingClaims]);
+  }, [family, pendingClaims]);
 
   const CATEGORY_DEEP: Record<string, string> = {
     Household: '#1B6CA8', Learning: '#7B2D8B', LifeSkills: '#0D7377', Hobbies: '#B85C00',
@@ -151,7 +163,6 @@ export default function ApprovalQueueScreen() {
         <FlashList
           data={pendingClaims}
           renderItem={renderClaim}
-          estimatedItemSize={90}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
         />

@@ -3,7 +3,7 @@
 // unaffordable show "Need X more stars". Confirmation bottom sheet before redeeming.
 // "My Requests" section shows pending/approved/declined redemptions.
 
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -244,7 +244,6 @@ export default function ChildRewardsScreen() {
         <FlashList
           data={childRewards}
           renderItem={renderRewardCard}
-          estimatedItemSize={200}
           numColumns={2}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}

@@ -3,17 +3,20 @@
 // Period selector: Weekly | Monthly | All Time.
 // Uses Nunito fonts (child mode), starGold accent.
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
-  FlatList,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { useChildSessionStore } from '../../../../src/stores/childSessionStore';
+import { useChildSessionStore } from '../../../src/stores/childSessionStore';
+import { useFamilyStore } from '../../../src/stores/familyStore';
+import { subscribeToLeaderboard } from '../../../src/services/stars';
+import { getAvatarEmoji } from '../../../src/constants/badges';
 import {
   colors,
   spacing,
@@ -21,7 +24,8 @@ import {
   typography,
   layout,
   shadows,
-} from '../../../../src/constants/tokens';
+} from '../../../src/constants/tokens';
+import type { LeaderboardSummary } from '../../../src/types';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -34,32 +38,6 @@ interface LeaderboardEntry {
   stars: number;
   role: 'parent' | 'child';
 }
-
-// ── Mock Data ────────────────────────────────────────────────────────────────
-
-const MOCK_DATA: Record<Period, LeaderboardEntry[]> = {
-  weekly: [
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 42, role: 'child' },
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 35, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 28, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 22, role: 'parent' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 15, role: 'child' },
-  ],
-  monthly: [
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 168, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 142, role: 'parent' },
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 130, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 112, role: 'child' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 65, role: 'child' },
-  ],
-  allTime: [
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 1240, role: 'parent' },
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 1180, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 980, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 720, role: 'child' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 340, role: 'child' },
-  ],
-};
 
 const PERIOD_LABELS: Record<Period, string> = {
   weekly: 'Weekly',
@@ -141,9 +119,47 @@ function LeaderboardRow({
 export default function ChildLeaderboard() {
   const router = useRouter();
   const activeChildId = useChildSessionStore((s) => s.activeChildId);
+  const family = useFamilyStore((s) => s.family);
+  const parents = useFamilyStore((s) => s.parents);
+  const children = useFamilyStore((s) => s.children);
   const [period, setPeriod] = useState<Period>('weekly');
+  const [summary, setSummary] = useState<LeaderboardSummary | null>(null);
 
-  const entries = MOCK_DATA[period];
+  useEffect(() => {
+    if (!family?.id) return;
+    return subscribeToLeaderboard(family.id, setSummary);
+  }, [family?.id]);
+
+  const entries = useMemo<LeaderboardEntry[]>(() => {
+    const scoreMap = summary?.[period] ?? {};
+    const list: LeaderboardEntry[] = [];
+
+    for (const p of parents) {
+      const stars =
+        scoreMap[p.id] ?? (period === 'allTime' ? p.totalStarsEarned : 0);
+      list.push({
+        id: p.id,
+        name: p.displayName,
+        avatarEmoji: getAvatarEmoji(p.avatarId),
+        stars,
+        role: 'parent',
+      });
+    }
+
+    for (const c of children) {
+      const stars =
+        scoreMap[c.id] ?? (period === 'allTime' ? c.totalStarsEarned : 0);
+      list.push({
+        id: c.id,
+        name: c.nickname,
+        avatarEmoji: getAvatarEmoji(c.avatarId),
+        stars,
+        role: 'child',
+      });
+    }
+
+    return list.sort((a, b) => b.stars - a.stars);
+  }, [summary, period, parents, children]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -171,7 +187,7 @@ export default function ChildLeaderboard() {
       </View>
 
       {/* Leaderboard List */}
-      <FlatList
+      <FlashList
         data={entries}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}

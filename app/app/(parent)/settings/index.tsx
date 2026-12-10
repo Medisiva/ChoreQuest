@@ -1,7 +1,7 @@
 // S11: Parent Settings screen
 // Manage family, notification prefs, leaderboard toggle, data export, account deletion.
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,29 +11,75 @@ import {
   Switch,
   Alert,
   ActivityIndicator,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuthStore } from '../../../src/stores/authStore';
 import { useFamilyStore } from '../../../src/stores/familyStore';
 import { signOut } from '../../../src/services/auth';
-import { auth } from '../../../src/services/firebase';
+import { auth, getFunctionsBaseUrl } from '../../../src/services/firebase';
+import { getFamilySettings, updateFamilySettings } from '../../../src/services/families';
+import { registerForPushNotifications } from '../../../src/services/notifications';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { user } = useAuthStore();
-  const { family } = useFamilyStore();
+  const { user, clearAuth } = useAuthStore();
+  const { family, clearFamily } = useFamilyStore();
   const [leaderboardEnabled, setLeaderboardEnabled] = useState(true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    if (!family?.id) return;
+    void getFamilySettings(family.id)
+      .then((settings) => {
+        if (settings) {
+          setLeaderboardEnabled(settings.leaderboardEnabled);
+        }
+      })
+      .catch((err) => console.warn('[Settings] Failed to load settings:', err));
+  }, [family?.id]);
+
+  const handleToggleLeaderboard = useCallback(
+    async (value: boolean) => {
+      setLeaderboardEnabled(value);
+      if (!family?.id) return;
+      try {
+        await updateFamilySettings(family.id, { leaderboardEnabled: value });
+      } catch {
+        setLeaderboardEnabled(!value);
+        Alert.alert('Error', 'Could not update leaderboard preference.');
+      }
+    },
+    [family?.id]
+  );
+
+  const handleToggleNotifications = useCallback(
+    async (value: boolean) => {
+      setNotificationsEnabled(value);
+      if (value && family?.id && user?.uid) {
+        try {
+          const token = await registerForPushNotifications(family.id, user.uid);
+          if (!token) {
+            setNotificationsEnabled(false);
+            Alert.alert('Permission Required', 'Enable notifications in device settings.');
+          }
+        } catch {
+          setNotificationsEnabled(false);
+          Alert.alert('Error', 'Could not register for push notifications.');
+        }
+      }
+    },
+    [family?.id, user?.uid]
+  );
 
   const handleExportData = useCallback(async () => {
     if (!family || !user) return;
     setExporting(true);
     try {
       const token = await auth.currentUser?.getIdToken();
-      const baseUrl = __DEV__ ? 'http://localhost:5001/chorequest-prod/us-central1' : '';
-      const response = await fetch(`${baseUrl}/exportFamilyData`, {
+      const response = await fetch(`${getFunctionsBaseUrl()}/exportFamilyData`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -43,7 +89,11 @@ export default function SettingsScreen() {
       });
 
       if (response.ok) {
-        Alert.alert('Export Ready', 'Your family data has been exported. In production this would be downloadable.');
+        const json = await response.json();
+        await Share.share({
+          title: 'ChoreQuest Family Data Export',
+          message: JSON.stringify(json, null, 2),
+        });
       } else {
         Alert.alert('Error', 'Could not export data.');
       }
@@ -66,7 +116,7 @@ export default function SettingsScreen() {
           onPress: () => {
             Alert.alert(
               'Are you absolutely sure?',
-              'Type DELETE to confirm.',
+              'Confirm permanent deletion of your family account.',
               [
                 { text: 'Cancel', style: 'cancel' },
                 {
@@ -75,8 +125,7 @@ export default function SettingsScreen() {
                   onPress: async () => {
                     try {
                       const token = await auth.currentUser?.getIdToken();
-                      const baseUrl = __DEV__ ? 'http://localhost:5001/chorequest-prod/us-central1' : '';
-                      await fetch(`${baseUrl}/deleteFamilyAccount`, {
+                      const res = await fetch(`${getFunctionsBaseUrl()}/deleteFamilyAccount`, {
                         method: 'POST',
                         headers: {
                           'Content-Type': 'application/json',
@@ -84,7 +133,15 @@ export default function SettingsScreen() {
                         },
                         body: JSON.stringify({ familyId: family?.id, confirmText: 'DELETE' }),
                       });
+                      if (!res.ok) {
+                        Alert.alert('Error', 'Could not delete account.');
+                        return;
+                      }
+                      await signOut().catch(() => undefined);
+                      clearFamily();
+                      clearAuth();
                       Alert.alert('Account Deleted', 'Your account has been deleted.');
+                      router.replace('/(auth)/login');
                     } catch {
                       Alert.alert('Error', 'Could not delete account.');
                     }
@@ -96,7 +153,7 @@ export default function SettingsScreen() {
         },
       ]
     );
-  }, [family]);
+  }, [family, clearFamily, clearAuth, router]);
 
   const handleSignOut = useCallback(async () => {
     await signOut();
@@ -125,7 +182,7 @@ export default function SettingsScreen() {
           <Text style={styles.cardLabel}>Family Leaderboard</Text>
           <Switch
             value={leaderboardEnabled}
-            onValueChange={setLeaderboardEnabled}
+            onValueChange={handleToggleLeaderboard}
             trackColor={{ true: '#1A3E6E', false: '#E8F2FB' }}
             thumbColor="#FFFFFF"
           />
@@ -134,7 +191,7 @@ export default function SettingsScreen() {
           <Text style={styles.cardLabel}>Push Notifications</Text>
           <Switch
             value={notificationsEnabled}
-            onValueChange={setNotificationsEnabled}
+            onValueChange={handleToggleNotifications}
             trackColor={{ true: '#1A3E6E', false: '#E8F2FB' }}
             thumbColor="#FFFFFF"
           />

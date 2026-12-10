@@ -1,4 +1,4 @@
-// Task service layer — all Firestore writes for tasks and claims.
+// Task service layer — all Firestore reads/writes for tasks, claims, and task library.
 // Uses typed refs from services/firestore.ts. Never called from components directly.
 
 import {
@@ -7,16 +7,11 @@ import {
   writeBatch,
   runTransaction,
   Timestamp,
-  query,
-  where,
   getDocs,
   updateDoc,
-  deleteDoc,
-  setDoc,
-  orderBy,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { tasksRef, taskDocRef, taskClaimsRef, taskClaimDocRef } from './firestore';
+import { taskDocRef, taskClaimDocRef, taskLibraryRef } from './firestore';
 import type {
   Task,
   TaskClaim,
@@ -25,11 +20,12 @@ import type {
   Difficulty,
   AgeGroup,
   RecurrenceType,
+  TaskLibraryItem,
 } from '../types';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-interface CreateTaskData {
+export interface CreateTaskData {
   title: string;
   description?: string;
   category: Category;
@@ -47,10 +43,18 @@ interface CreateTaskData {
   createdByParentId: string;
 }
 
+// ── Task Library ─────────────────────────────────────────────────────────────
+
+export async function fetchTaskLibrary(): Promise<TaskLibraryItem[]> {
+  const snap = await getDocs(taskLibraryRef());
+  return snap.docs.map((d) => d.data());
+}
+
 // ── Task CRUD ────────────────────────────────────────────────────────────────
 
 /**
  * Creates a task in families/{familyId}/tasks using a WriteBatch.
+ * Omits undefined optional fields so Firestore never rejects the write.
  * Returns the generated task ID.
  */
 export async function createTask(
@@ -62,26 +66,36 @@ export async function createTask(
   const newTaskRef = doc(collection(db, 'families', familyId, 'tasks'));
   const taskId = newTaskRef.id;
 
-  const data: Omit<Task, 'id'> = {
+  const data: Record<string, unknown> = {
     familyAccountId: familyId,
     title: taskData.title,
-    description: taskData.description,
     category: taskData.category,
     starValue: taskData.starValue,
     difficulty: taskData.difficulty,
     ageGroupSuggestion: taskData.ageGroupSuggestion,
     requiresPhoto: taskData.requiresPhoto,
     isMilestone: taskData.isMilestone,
-    milestoneSteps: taskData.milestoneSteps,
-    starsPerStep: taskData.starsPerStep,
-    milestoneBonus: taskData.milestoneBonus,
     recurrenceType: taskData.recurrenceType,
-    recurrenceDays: taskData.recurrenceDays,
-    deadline: taskData.deadline,
     createdByParentId: taskData.createdByParentId,
     isActive: true,
+    activeClaimId: null,
     createdAt: Timestamp.now(),
   };
+
+  if (taskData.description !== undefined && taskData.description !== '') {
+    data.description = taskData.description;
+  }
+  if (taskData.isMilestone) {
+    if (taskData.milestoneSteps !== undefined) data.milestoneSteps = taskData.milestoneSteps;
+    if (taskData.starsPerStep !== undefined) data.starsPerStep = taskData.starsPerStep;
+    if (taskData.milestoneBonus !== undefined) data.milestoneBonus = taskData.milestoneBonus;
+  }
+  if (taskData.recurrenceDays !== undefined) {
+    data.recurrenceDays = taskData.recurrenceDays;
+  }
+  if (taskData.deadline !== undefined) {
+    data.deadline = taskData.deadline;
+  }
 
   batch.set(newTaskRef, data);
   await batch.commit();
@@ -116,8 +130,9 @@ export async function deleteTask(
 // ── Task Claims ──────────────────────────────────────────────────────────────
 
 /**
- * Claims a task for a child. Uses runTransaction() to prevent race conditions
- * where two children try to claim the same task simultaneously.
+ * Claims a task for a child atomically via runTransaction().
+ * Uses the task document's `activeClaimId` pointer inside the transaction so two
+ * concurrent claims on the same task cannot both succeed.
  * Throws { code: 'ALREADY_CLAIMED' } if the task already has an active claim.
  */
 export async function claimTask(
@@ -125,23 +140,27 @@ export async function claimTask(
   taskId: string,
   childProfileId: string
 ): Promise<string> {
+  const taskRef = taskDocRef(familyId, taskId);
+
   const claimId = await runTransaction(db, async (transaction) => {
-    // Check for existing active claims on this task
-    const claimsQuery = query(
-      taskClaimsRef(familyId),
-      where('taskId', '==', taskId),
-      where('status', 'in', ['claimed', 'submitted'] as ClaimStatus[])
-    );
-
-    const existingClaims = await getDocs(claimsQuery);
-
-    if (!existingClaims.empty) {
-      throw { code: 'ALREADY_CLAIMED' };
+    const taskSnap = await transaction.get(taskRef);
+    if (!taskSnap.exists() || !taskSnap.data().isActive) {
+      throw new Error('Task is no longer available');
     }
 
-    // Create the new claim
-    const newClaimRef = doc(collection(db, 'families', familyId, 'taskClaims'));
+    const existingClaimId = taskSnap.data().activeClaimId;
+    if (existingClaimId) {
+      const existingClaimRef = taskClaimDocRef(familyId, existingClaimId);
+      const existingClaimSnap = await transaction.get(existingClaimRef);
+      if (existingClaimSnap.exists()) {
+        const status = existingClaimSnap.data().status;
+        if (status === 'claimed' || status === 'submitted') {
+          throw { code: 'ALREADY_CLAIMED' };
+        }
+      }
+    }
 
+    const newClaimRef = doc(collection(db, 'families', familyId, 'taskClaims'));
     const claimData: Omit<TaskClaim, 'id'> = {
       familyAccountId: familyId,
       taskId,
@@ -151,6 +170,7 @@ export async function claimTask(
     };
 
     transaction.set(newClaimRef, claimData);
+    transaction.update(taskRef, { activeClaimId: newClaimRef.id });
 
     return newClaimRef.id;
   });
@@ -163,10 +183,26 @@ export async function claimTask(
  */
 export async function releaseTask(
   familyId: string,
-  claimId: string
+  claimId: string,
+  taskId?: string
 ): Promise<void> {
-  const ref = taskClaimDocRef(familyId, claimId);
-  await updateDoc(ref, { status: 'released' as ClaimStatus });
+  const claimRef = taskClaimDocRef(familyId, claimId);
+
+  await runTransaction(db, async (transaction) => {
+    const claimSnap = await transaction.get(claimRef);
+    if (!claimSnap.exists()) return;
+
+    const resolvedTaskId = taskId ?? claimSnap.data().taskId;
+    transaction.update(claimRef, { status: 'released' as ClaimStatus });
+
+    if (resolvedTaskId) {
+      const taskRef = taskDocRef(familyId, resolvedTaskId);
+      const taskSnap = await transaction.get(taskRef);
+      if (taskSnap.exists() && taskSnap.data().activeClaimId === claimId) {
+        transaction.update(taskRef, { activeClaimId: null });
+      }
+    }
+  });
 }
 
 /**
@@ -190,4 +226,83 @@ export async function submitTaskCompletion(
   }
 
   await updateDoc(ref, updates);
+}
+
+/**
+ * Approves a submitted task claim.
+ * Updating status to 'approved' triggers the onTaskClaimApproved Cloud Function,
+ * which credits stars and updates leaderboard/badges.
+ */
+export async function approveTaskClaim(
+  familyId: string,
+  claimId: string,
+  taskId: string
+): Promise<void> {
+  const batch = writeBatch(db);
+  const claimRef = taskClaimDocRef(familyId, claimId);
+  const taskRef = taskDocRef(familyId, taskId);
+
+  batch.update(claimRef, {
+    status: 'approved' as ClaimStatus,
+    approvedAt: Timestamp.now(),
+  });
+  batch.update(taskRef, {
+    activeClaimId: null,
+  });
+
+  await batch.commit();
+}
+
+/**
+ * Rejects a submitted task claim with a reason and returns the task to the pool.
+ */
+export async function rejectTaskClaim(
+  familyId: string,
+  claimId: string,
+  taskId: string,
+  reason: string
+): Promise<void> {
+  if (!reason.trim()) {
+    throw new Error('Rejection reason is required');
+  }
+
+  const batch = writeBatch(db);
+  const claimRef = taskClaimDocRef(familyId, claimId);
+  const taskRef = taskDocRef(familyId, taskId);
+
+  batch.update(claimRef, {
+    status: 'rejected' as ClaimStatus,
+    rejectedAt: Timestamp.now(),
+    rejectionReason: reason.trim(),
+  });
+  batch.update(taskRef, {
+    activeClaimId: null,
+  });
+
+  await batch.commit();
+}
+
+/**
+ * Approves multiple submitted task claims in a single WriteBatch.
+ */
+export async function batchApproveTaskClaims(
+  familyId: string,
+  claims: Pick<TaskClaim, 'id' | 'taskId'>[]
+): Promise<void> {
+  if (claims.length === 0) return;
+
+  const batch = writeBatch(db);
+  const now = Timestamp.now();
+
+  for (const claim of claims) {
+    batch.update(taskClaimDocRef(familyId, claim.id), {
+      status: 'approved' as ClaimStatus,
+      approvedAt: now,
+    });
+    batch.update(taskDocRef(familyId, claim.taskId), {
+      activeClaimId: null,
+    });
+  }
+
+  await batch.commit();
 }

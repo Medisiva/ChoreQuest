@@ -16,7 +16,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useFamilyStore } from '../src/stores/familyStore';
-import { useAuthStore } from '../src/stores/authStore';
 import { useChildSessionStore } from '../src/stores/childSessionStore';
 import PinOverlay from '../src/components/shared/PinOverlay';
 import type { ChildProfile } from '../src/types';
@@ -24,7 +23,6 @@ import type { ChildProfile } from '../src/types';
 export default function ProfileSelector() {
   const router = useRouter();
   const { family, children, parentProfile, loading } = useFamilyStore();
-  const { user } = useAuthStore();
   const { startSession } = useChildSessionStore();
 
   const [selectedChild, setSelectedChild] = useState<ChildProfile | null>(null);
