@@ -20,7 +20,7 @@ function generateInviteCode(): string {
   return code;
 }
 
-export const createFamilyInvite = onRequest(async (req, res) => {
+export const createFamilyInvite = onRequest({ cors: true }, async (req, res) => {
   if (req.method !== "POST") {
     res.status(405).json({ error: "Method not allowed" });
     return;
@@ -84,7 +84,7 @@ export const createFamilyInvite = onRequest(async (req, res) => {
   }
 });
 
-export const joinFamilyWithInvite = onRequest(async (req, res) => {
+export const joinFamilyWithInvite = onRequest({ cors: true }, async (req, res) => {
   if (req.method !== "POST") {
     res.status(405).json({ error: "Method not allowed" });
     return;

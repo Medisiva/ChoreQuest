@@ -34,7 +34,7 @@ function titleToDocId(title: string): string {
  * Authenticated HTTP Cloud Function that seeds the `taskLibrary` Firestore collection
  * from the taskLibrary.json data file (idempotent).
  */
-export const seedTaskLibrary = onRequest(async (req, res) => {
+export const seedTaskLibrary = onRequest({ cors: true }, async (req, res) => {
   logger.info("seedTaskLibrary: execution started");
 
   if (req.method !== "POST") {

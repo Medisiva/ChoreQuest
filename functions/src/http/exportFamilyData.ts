@@ -5,7 +5,7 @@ import { onRequest } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
 
-export const exportFamilyData = onRequest(async (req, res) => {
+export const exportFamilyData = onRequest({ cors: true }, async (req, res) => {
   const executionId = `export-${Date.now()}`;
   logger.info(`[${executionId}] Export family data started`);
 

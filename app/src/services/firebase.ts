@@ -81,8 +81,12 @@ const db = createFirestoreInstance();
 const storage = getStorage(app);
 const functions = getFunctions(app);
 
-// Connect to emulators in development
-const isDev = process.env.EXPO_PUBLIC_ENV === 'development' || __DEV__;
+// Connect to emulators only in local development (never when targeting staging/production)
+const envMode = process.env.EXPO_PUBLIC_ENV;
+const isDev =
+  envMode === 'production' || envMode === 'staging'
+    ? false
+    : envMode === 'development' || __DEV__;
 const emulatorHost =
   process.env.EXPO_PUBLIC_EMULATOR_HOST ??
   (Platform.OS === 'android' ? '10.0.2.2' : 'localhost');

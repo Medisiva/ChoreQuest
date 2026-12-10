@@ -7,7 +7,7 @@ import * as admin from "firebase-admin";
 
 const BATCH_LIMIT = 450;
 
-export const deleteFamilyAccount = onRequest(async (req, res) => {
+export const deleteFamilyAccount = onRequest({ cors: true }, async (req, res) => {
   const executionId = `delete-${Date.now()}`;
   logger.info(`[${executionId}] Delete family account started`);
 

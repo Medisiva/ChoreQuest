@@ -37,7 +37,7 @@ const SESSION_TOKEN_EXPIRY_HOURS = 4;
 
 // ── Cloud Function ─────────────────────────────────────────────────────────────
 
-export const verifyChildPin = onRequest(async (req, res) => {
+export const verifyChildPin = onRequest({ cors: true }, async (req, res) => {
   const executionId = crypto.randomUUID();
   logger.info("verifyChildPin START", { executionId });
 
