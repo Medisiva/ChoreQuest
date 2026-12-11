@@ -30,8 +30,8 @@ npm run test:integration
 
 | Step | Owner | Status | Notes |
 | --- | --- | --- | --- |
-| Signed production AAB (`v1.0.4`, code `9`, build `c1b199e9`) | EAS (`medisivateam`) | Done (per handoff) | Keystore `38IjlgZubJ` — **never rotate** |
-| Privacy policy & account deletion pages live | Firebase Hosting | Done | Use `.html` URLs: `https://chorequest-prod.web.app/privacy.html` and `https://chorequest-prod.web.app/delete-account.html` |
+| Signed production AAB (`v1.0.4`, code `9`, build `c1b199e9`) | EAS (`medisivateam`) | Done & verified locally | Downloaded AAB `jar verified`, cert SHA-256 `bf147dbd...3fd9e` matches keystore `38IjlgZubJ` (**never rotate**); file SHA-256 `65bafec5b7a7e972117fa15a01facad02c637eedf896660595452c9ba233eb5a` |
+| Privacy policy & account deletion pages live | Firebase Hosting | Done (`cleanUrls: true` deployed `2026-12-11`) | Verified HTTP `200` on `/`, `/privacy`, `/privacy.html`, `/delete-account`, and `/delete-account.html` |
 | Play Store copy, Data Safety, Content Rating, Families notes | Repo (`store/`) | Done | [play-store-listing.md](./play-store-listing.md) |
 | App icon `512×512` PNG | Repo (`store/assets/`) | Ready | `store/assets/play-store-icon-512.png` (generated from `app/assets/icon.png`, no alpha) |
 | Feature graphic `1024×500` PNG | Repo (`store/assets/`) | Ready | `store/assets/play-store-feature-graphic-1024x500.png` (`1024×500`, no alpha) |
@@ -62,7 +62,7 @@ npm run test:integration
 | App Store listing copy, App Privacy & Review notes | Repo (`store/`) | Done | [app-store-listing.md](./app-store-listing.md) |
 | Confirm paid **Apple Developer Program** enrollment | Account owner | Done (verified via EAS) | Signed TestFlight build `4ae4866e` (`com.medisiva.chorequest`) already built and submitted |
 | Create app record in **App Store Connect** (`com.medisiva.chorequest`) | Account owner | Done (verified via EAS) | App Store Connect ID **`6833080969`** |
-| Signed production iOS build on EAS | EAS (`medisivateam`) | **Build 2 FINISHED** (`2026-12-11`) | Build **`b37ce8bf-6110-4e77-8c26-2a835dbb6c7a`** (`v1.0.4`, build `2`, commit `ee49ad5`, `com.medisiva.chorequest`); TestFlight submission **`69084669-51e8-461f-9003-043269a318b6`** scheduled on EAS (sign pending Apple Developer / App Store Connect agreement if Apple returns 403) |
+| Signed production iOS build on EAS | EAS (`medisivateam`) | **Build 2 FINISHED** (`2026-12-11`); submission blocked on Apple agreement | Build **`b37ce8bf-6110-4e77-8c26-2a835dbb6c7a`** (`v1.0.4`, build `2`, commit `ee49ad5`, `com.medisiva.chorequest`). Submission `69084669` errored with `EAS_ASC_REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED` — Account Holder must accept agreements at `https://appstoreconnect.apple.com/business` & `https://developer.apple.com/account`, then retry submitting `b37ce8bf` (`canRetry: true`, no rebuild needed). `ITSAppUsesNonExemptEncryption: false` added to `app/app.json` for future builds. |
 | Configure `submit.production.ios` in `app/eas.json` | Repo | Done | `ascAppId: "6833080969"` added to `app/eas.json` |
 | Capture iPhone 6.9" + iPad 13" screenshots | Repo (`store/screenshots/`) | Ready | 6 `1320×2868` (`ios-6.9/`) + 6 `2064×2752` (`ipad-13/`) PNGs captured from real app (`demo-chorequest`, synthetic Starlight Family) |
 | TestFlight external/internal test on physical iPhone & iPad | QA / Family | Pending | Verify real camera capture, cold-launch Auth persistence, safe areas, notifications |
