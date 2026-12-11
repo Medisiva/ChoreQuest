@@ -1,7 +1,8 @@
 # ChoreQuest — Apple App Store Listing & Submission Kit
 
-> Target release: **v1.0.4** (`com.chorequest.app`, `supportsTablet: true`, `iOS 15.1+`)
+> Target release: **v1.0.4** (`com.medisiva.chorequest`, App Store Connect ID `6833080969`, `supportsTablet: true`, `iOS 15.1+`)
 > EAS Project: `medisivateam/chorequest` (`a130f2f3-ac0b-47e1-97cd-09a324ccdff8`)
+> Existing TestFlight History: Build `4ae4866e-fd9f-4257-a353-c3965d3ad07c` (`v1.0.4`, build `1`, commit `a2a4fa0`) submitted cleanly via EAS (`96a0c2ca-4bef-4281-b672-ddb800504793`) on `2026-11-10`
 > Privacy Policy URL: `https://chorequest-prod.web.app/privacy.html`
 > Support URL: `https://chorequest-prod.web.app/`
 > Support Email: `sivaprasad.i2@gmail.com`

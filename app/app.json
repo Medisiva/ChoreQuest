@@ -14,7 +14,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.chorequest.app",
+      "bundleIdentifier": "com.medisiva.chorequest",
       "infoPlist": {
         "NSCameraUsageDescription": "ChoreQuest needs camera access to take photo proof of completed tasks.",
         "NSPhotoLibraryUsageDescription": "ChoreQuest needs photo library access to attach proof of completed tasks."

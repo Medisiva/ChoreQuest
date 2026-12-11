@@ -34,15 +34,15 @@ Typography:
 | --- | --- | --- | --- |
 | **App icon** | Required | `512 × 512 px`, 32-bit PNG (no alpha shadow baking; Play rounds corners) | **Ready** at [play-store-icon-512.png](./assets/play-store-icon-512.png) (`512×512`, `hasAlpha: no`, generated from [app/assets/icon.png](../app/assets/icon.png)) |
 | **Feature graphic** | Required | `1024 × 500 px`, PNG or JPEG (no alpha), max 15 MB | **Ready** at [play-store-feature-graphic-1024x500.png](./assets/play-store-feature-graphic-1024x500.png) (`1024×500`, `hasAlpha: no`) |
-| **Phone screenshots** | Required (2–8) | 9:16 portrait recommended (e.g., `1080 × 1920 px`), PNG/JPEG, min side ≥ 320 px, max 8 MB each | **Needs capture** (shot list below) |
-| **7-inch & 10-inch tablet screenshots** | Optional (recommended for Families) | 16:9 or 9:16, min side ≥ 1080 px | Optional — can capture from iPad Simulator / Android tablet emulator |
+| **Phone screenshots** | Required (2–8) | 9:16 portrait recommended (`1080 × 1920 px`), PNG/JPEG, min side ≥ 320 px, max 8 MB each | **Ready** — 6 PNGs in `store/screenshots/play-phone/` (`1080×1920 px`, captured from real app on `demo-chorequest` emulators, synthetic Starlight Family) |
+| **7-inch & 10-inch tablet screenshots** | Optional (recommended for Families) | 16:9 or 9:16, min side ≥ 1080 px | **Ready** — can reuse the 6 tablet PNGs in `store/screenshots/ipad-13/` (`2064×2752 px`) |
 
 ### Apple App Store (iOS)
 | Asset | Required? | Exact Dimensions / Spec | Current Status |
 | --- | --- | --- | --- |
-| **App icon** | Bundled in IPA | `1024 × 1024 px` PNG (no transparency) | Bundled via [app/assets/icon.png](../app/assets/icon.png) |
-| **iPhone 6.9" display screenshots** | Required (1–10; recommend 6) | `1320 × 2868 px` (or `1290 × 2796 px` / `1260 × 2736 px` per current App Store Connect spec) | Capture directly from **iPhone 16 Pro Max / 17 Pro Max** Simulator (`xcrun simctl io booted screenshot`) |
-| **iPad 13" display screenshots** | Required because `supportsTablet: true` in [app/app.json](../app/app.json) | `2064 × 2752 px` (or `2048 × 2732 px`) portrait | Capture directly from **iPad Pro 13-inch** Simulator |
+| **App icon** | Bundled in IPA | `1024 × 1024 px` PNG (no transparency) | Bundled via [app/assets/icon.png](../app/assets/icon.png) (`1024×1024`, `hasAlpha: no`) |
+| **iPhone 6.9" display screenshots** | Required (1–10; recommend 6) | `1320 × 2868 px` | **Ready** — 6 PNGs in `store/screenshots/ios-6.9/` (`1320×2868 px`) |
+| **iPad 13" display screenshots** | Required because `supportsTablet: true` in [app/app.json](../app/app.json) | `2064 × 2752 px` portrait | **Ready** — 6 PNGs in `store/screenshots/ipad-13/` (`2064×2752 px`) |
 
 ---
 
