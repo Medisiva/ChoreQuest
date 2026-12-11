@@ -62,7 +62,7 @@ npm run test:integration
 | App Store listing copy, App Privacy & Review notes | Repo (`store/`) | Done | [app-store-listing.md](./app-store-listing.md) |
 | Confirm paid **Apple Developer Program** enrollment | Account owner | Done (verified via EAS) | Signed TestFlight build `4ae4866e` (`com.medisiva.chorequest`) already built and submitted |
 | Create app record in **App Store Connect** (`com.medisiva.chorequest`) | Account owner | Done (verified via EAS) | App Store Connect ID **`6833080969`** |
-| First signed production iOS build on EAS | EAS (`medisivateam`) | Build #1 submitted (Nov 10) | Build `4ae4866e` (`v1.0.4`, build `1`, commit `a2a4fa0`) submitted via `96a0c2ca`; `app/app.json` now synced to `com.medisiva.chorequest` for future `eas build --platform ios --profile production` |
+| Signed production iOS build on EAS | EAS (`medisivateam`) | **Build 2 FINISHED** (`2026-12-11`) | Build **`b37ce8bf-6110-4e77-8c26-2a835dbb6c7a`** (`v1.0.4`, build `2`, commit `ee49ad5`, `com.medisiva.chorequest`); TestFlight submission **`69084669-51e8-461f-9003-043269a318b6`** scheduled on EAS (sign pending Apple Developer / App Store Connect agreement if Apple returns 403) |
 | Configure `submit.production.ios` in `app/eas.json` | Repo | Done | `ascAppId: "6833080969"` added to `app/eas.json` |
 | Capture iPhone 6.9" + iPad 13" screenshots | Repo (`store/screenshots/`) | Ready | 6 `1320×2868` (`ios-6.9/`) + 6 `2064×2752` (`ipad-13/`) PNGs captured from real app (`demo-chorequest`, synthetic Starlight Family) |
 | TestFlight external/internal test on physical iPhone & iPad | QA / Family | Pending | Verify real camera capture, cold-launch Auth persistence, safe areas, notifications |
