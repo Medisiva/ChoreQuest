@@ -9,10 +9,14 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useForm, Controller } from 'react-hook-form';
 import { useRouter } from 'expo-router';
+import { createTask } from '../../../src/services/tasks';
+import { useFamilyStore } from '../../../src/stores/familyStore';
+import { useAuthStore } from '../../../src/stores/authStore';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -34,6 +38,7 @@ interface TaskFormData {
   milestoneBonus: number;
   recurrenceType: Recurrence;
   requiresPhoto: boolean;
+  autoApprove: boolean;
   hasDeadline: boolean;
 }
 
@@ -68,6 +73,8 @@ const TOTAL_STEPS = 4;
 
 export default function CreateTaskScreen() {
   const router = useRouter();
+  const { family } = useFamilyStore();
+  const { user } = useAuthStore();
   const [currentStep, setCurrentStep] = useState(1);
 
   const { control, handleSubmit, watch, setValue, formState: { errors } } = useForm<TaskFormData>({
@@ -84,6 +91,7 @@ export default function CreateTaskScreen() {
       milestoneBonus: 10,
       recurrenceType: 'none',
       requiresPhoto: false,
+      autoApprove: false,
       hasDeadline: false,
     },
   });
@@ -113,10 +121,32 @@ export default function CreateTaskScreen() {
     }
   };
 
-  const onSubmit = (data: TaskFormData) => {
-    // TODO: call createTask from services/tasks
-    console.log('Task created:', data);
-    router.back();
+  const onSubmit = async (data: TaskFormData) => {
+    if (!family?.id || !user?.uid) {
+      Alert.alert('Error', 'Family account not loaded yet.');
+      return;
+    }
+    try {
+      await createTask(family.id, {
+        title: data.title.trim(),
+        description: data.description.trim() || undefined,
+        category: data.category,
+        starValue: data.starValue,
+        difficulty: data.difficulty,
+        ageGroupSuggestion: data.ageGroup,
+        requiresPhoto: data.requiresPhoto,
+        autoApprove: data.autoApprove && !data.requiresPhoto,
+        isMilestone: data.isMilestone,
+        milestoneSteps: data.isMilestone ? data.milestoneSteps : undefined,
+        starsPerStep: data.isMilestone ? data.starsPerStep : undefined,
+        milestoneBonus: data.isMilestone ? data.milestoneBonus : undefined,
+        recurrenceType: data.recurrenceType,
+        createdByParentId: user.uid,
+      });
+      router.back();
+    } catch {
+      Alert.alert('Error', 'Could not post quest. Please try again.');
+    }
   };
 
   // ── Step Dots ────────────────────────────────────────────────────────────
@@ -409,9 +439,35 @@ export default function CreateTaskScreen() {
           render={({ field: { onChange, value } }) => (
             <Switch
               value={value}
-              onValueChange={onChange}
+              onValueChange={(next) => {
+                onChange(next);
+                if (next) setValue('autoApprove', false);
+              }}
               trackColor={{ false: '#9CA3AF', true: '#4A90D9' }}
               thumbColor={value ? '#1A3E6E' : '#FFFFFF'}
+            />
+          )}
+        />
+      </View>
+
+      {/* Auto-Approve Routine Task */}
+      <View style={styles.toggleRow}>
+        <View style={styles.toggleTextContainer}>
+          <Text style={styles.toggleLabel}>⚡ Auto-Approve Routine Task</Text>
+          <Text style={styles.toggleHint}>
+            Award stars immediately when marked done (great for daily habits; disabled if photo required)
+          </Text>
+        </View>
+        <Controller
+          control={control}
+          name="autoApprove"
+          render={({ field: { onChange, value } }) => (
+            <Switch
+              value={value && !watchAll.requiresPhoto}
+              disabled={watchAll.requiresPhoto}
+              onValueChange={onChange}
+              trackColor={{ false: '#9CA3AF', true: '#10B981' }}
+              thumbColor={value ? '#047857' : '#FFFFFF'}
             />
           )}
         />

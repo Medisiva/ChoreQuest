@@ -39,6 +39,10 @@ export type ProgressDisplayStyle = 'ProgressBar' | 'Countdown' | 'FuelGauge';
 
 export type FuelGaugeTheme = 'rocket' | 'potion' | 'treasure';
 
+export type ChildUiTheme = 'playful' | 'sleek';
+
+export type ConsequenceStatus = 'pending_confirmation' | 'active' | 'cleared';
+
 export type TransactionType =
   | 'taskApproval'
   | 'bonusStar'
@@ -63,6 +67,8 @@ export interface FamilyAccount {
   timezone: string;
   isDeleted: boolean;
   deletedAt?: Timestamp;
+  pausedUntil?: Timestamp | null;
+  pauseReason?: string | null;
 }
 
 export interface ParentUser {
@@ -91,11 +97,17 @@ export interface ChildProfile {
   monthlyTargetStars: number;
   progressDisplayStyle: ProgressDisplayStyle;
   fuelGaugeTheme?: FuelGaugeTheme;
+  uiTheme?: ChildUiTheme;
   currentStreakWeeks: number;
   consecutiveMissWeeks: number;
   monthlyConsecutiveMisses: number;
   streakThreshold: number;
   streakBonusStars: number;
+  currentStreakMonths?: number;
+  totalTasksCompleted?: number;
+  categoryCounts?: Record<string, number>;
+  weeklyTaskCount?: number;
+  requestsCompleted?: number;
   createdAt: Timestamp;
   failedPinAttempts: number;
   lockedUntil?: Timestamp;
@@ -112,6 +124,7 @@ export interface Task {
   ageGroupSuggestion: AgeGroup;
   isActive: boolean;
   requiresPhoto: boolean;
+  autoApprove?: boolean;
   isMilestone: boolean;
   milestoneSteps?: number;
   starsPerStep?: number;
@@ -119,6 +132,10 @@ export interface Task {
   recurrenceType: RecurrenceType;
   recurrenceDays?: number[];
   deadline?: Timestamp;
+  activeClaimId?: string | null;
+  isInstance?: boolean;
+  sourceTaskId?: string;
+  periodKey?: string;
   createdByParentId: string;
   createdAt: Timestamp;
 }
@@ -246,6 +263,7 @@ export interface ActiveConsequence {
   level: ConsequenceLevel;
   name: string;
   description: string;
+  status?: ConsequenceStatus;
   activatedAt: Timestamp;
   clearedByParentAt?: Timestamp;
 }
@@ -277,6 +295,7 @@ export interface Achievement {
 export interface FamilySettings {
   id: string;
   leaderboardEnabled: boolean;
+  requireParentConfirmForConsequences?: boolean;
   weeklyRequestLimitPerChild: Record<string, number>;
 }
 

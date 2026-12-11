@@ -1,12 +1,11 @@
-// S4-03: Cloud Function trigger — fires when a taskClaim status changes to 'approved'
-// Credits stars to the child's starBalance via runTransaction,
-// writes a StarTransaction record, and logs a placeholder push notification.
+// S4-03: Cloud Function trigger — fires when a taskClaim status changes to 'approved'.
+// Credits stars to the child's starBalance via runTransaction, increments badge counters,
+// writes a StarTransaction record, and updates /leaderboard/{familyId}.
 
 import { onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
-
-const db = admin.firestore();
+import { incrementLeaderboardStars } from "../utils/leaderboard";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -22,6 +21,7 @@ interface TaskClaimData {
 
 interface TaskData {
   starValue: number;
+  category: string;
   isMilestone: boolean;
   milestoneSteps?: number;
   starsPerStep?: number;
@@ -48,6 +48,7 @@ export const onTaskClaimApproved = onDocumentUpdated(
       return;
     }
 
+    const db = admin.firestore();
     const familyId = event.params.familyId;
     const claimId = event.params.claimId;
     const { taskId, childProfileId } = after;
@@ -56,7 +57,6 @@ export const onTaskClaimApproved = onDocumentUpdated(
       `[onTaskClaimApproved] Claim ${claimId} approved for child ${childProfileId}`
     );
 
-    // Read the task to determine star value
     const taskSnap = await db
       .doc(`families/${familyId}/tasks/${taskId}`)
       .get();
@@ -70,37 +70,43 @@ export const onTaskClaimApproved = onDocumentUpdated(
 
     const task = taskSnap.data() as TaskData;
 
-    // Calculate stars to award
     let starsToCredit: number;
-
     if (task.isMilestone) {
-      // For milestone tasks: award starsPerStep for each step + bonus on completion
       const totalSteps = task.milestoneSteps ?? 1;
       const currentStep = after.currentMilestoneStep ?? totalSteps;
       const starsPerStep = task.starsPerStep ?? 0;
       const milestoneBonus = task.milestoneBonus ?? 0;
 
-      if (currentStep >= totalSteps) {
-        // Final approval — award remaining step stars + completion bonus
-        starsToCredit = starsPerStep + milestoneBonus;
-      } else {
-        // Individual step approval
-        starsToCredit = starsPerStep;
-      }
+      starsToCredit =
+        currentStep >= totalSteps
+          ? starsPerStep + milestoneBonus
+          : starsPerStep;
     } else {
       starsToCredit = task.starValue;
     }
 
-    // Use runTransaction to atomically credit stars and write transaction record
     const childRef = db.doc(
       `families/${familyId}/childProfiles/${childProfileId}`
     );
-    const txnRef = db.collection(
-      `families/${familyId}/starTransactions`
-    ).doc();
+    // Deterministic txn ID guarantees idempotency if trigger retries
+    const txnRef = db.doc(
+      `families/${familyId}/starTransactions/claim_${claimId}`
+    );
+
+    let credited = false;
 
     await db.runTransaction(async (transaction) => {
-      const childSnap = await transaction.get(childRef);
+      const [childSnap, existingTxnSnap] = await Promise.all([
+        transaction.get(childRef),
+        transaction.get(txnRef),
+      ]);
+
+      if (existingTxnSnap.exists) {
+        logger.info(
+          `[onTaskClaimApproved] Claim ${claimId} already credited, skipping`
+        );
+        return;
+      }
 
       if (!childSnap.exists) {
         throw new Error(
@@ -108,17 +114,26 @@ export const onTaskClaimApproved = onDocumentUpdated(
         );
       }
 
-      const childData = childSnap.data();
-      const currentBalance = childData?.starBalance ?? 0;
-      const totalEarned = childData?.totalStarsEarned ?? 0;
+      const childData = childSnap.data() ?? {};
+      const currentBalance = (childData.starBalance as number) ?? 0;
+      const totalEarned = (childData.totalStarsEarned as number) ?? 0;
+      const totalTasksCompleted = (childData.totalTasksCompleted as number) ?? 0;
+      const weeklyTaskCount = (childData.weeklyTaskCount as number) ?? 0;
+      const categoryCounts = {
+        ...((childData.categoryCounts as Record<string, number> | undefined) ?? {}),
+      };
+      if (task.category) {
+        categoryCounts[task.category] = (categoryCounts[task.category] ?? 0) + 1;
+      }
 
-      // Credit stars to child profile
       transaction.update(childRef, {
         starBalance: currentBalance + starsToCredit,
         totalStarsEarned: totalEarned + starsToCredit,
+        totalTasksCompleted: totalTasksCompleted + 1,
+        weeklyTaskCount: weeklyTaskCount + 1,
+        categoryCounts,
       });
 
-      // Write StarTransaction record
       transaction.set(txnRef, {
         familyAccountId: familyId,
         childProfileId,
@@ -128,21 +143,15 @@ export const onTaskClaimApproved = onDocumentUpdated(
         reason: `Approved: ${task.title}`,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
+
+      credited = true;
     });
 
-    logger.info(
-      `[onTaskClaimApproved] Credited ${starsToCredit} stars to child ${childProfileId}`
-    );
-
-    // ── Placeholder: Push Notification ─────────────────────────────────────
-    logger.info(
-      `[onTaskClaimApproved] TODO: Send push notification to child ${childProfileId} — ` +
-        `"Your quest '${task.title}' was approved! +${starsToCredit} stars"`
-    );
-
-    // ── Placeholder: Badge Unlock Check ────────────────────────────────────
-    logger.info(
-      `[onTaskClaimApproved] TODO: Check badge unlock criteria for child ${childProfileId}`
-    );
+    if (credited) {
+      await incrementLeaderboardStars(db, familyId, childProfileId, starsToCredit);
+      logger.info(
+        `[onTaskClaimApproved] Credited ${starsToCredit} stars to child ${childProfileId}`
+      );
+    }
   }
 );

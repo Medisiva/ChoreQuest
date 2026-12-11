@@ -18,6 +18,7 @@ import { useTaskStore } from '../../../src/stores/taskStore';
 import { useChildSessionStore } from '../../../src/stores/childSessionStore';
 import { claimTask, submitTaskCompletion, releaseTask } from '../../../src/services/tasks';
 import { useFamilyStore } from '../../../src/stores/familyStore';
+import CelebrationOverlay from '../../../src/components/shared/CelebrationOverlay';
 
 const CATEGORY_CONFIG: Record<string, { icon: string; deep: string; light: string; label: string }> = {
   Household: { icon: '🏠', deep: '#1B6CA8', light: '#DBEAFE', label: 'Household' },
@@ -33,6 +34,11 @@ export default function TaskDetailScreen() {
   const { activeChildId } = useChildSessionStore();
   const { family } = useFamilyStore();
   const [loading, setLoading] = useState(false);
+  const [celebration, setCelebration] = useState<{ visible: boolean; title: string; sub: string }>({
+    visible: false,
+    title: '',
+    sub: '',
+  });
 
   const task = useMemo(() => tasks.find((t) => t.id === id), [tasks, id]);
   const myClaim = useMemo(
@@ -51,6 +57,11 @@ export default function TaskDetailScreen() {
     setLoading(true);
     try {
       await claimTask(family.id, id, activeChildId);
+      setCelebration({
+        visible: true,
+        title: 'Quest Accepted!',
+        sub: task ? `Complete it for ⭐ +${task.starValue}!` : 'Good luck, adventurer!',
+      });
     } catch (error: unknown) {
       const err = error as { code?: string };
       if (err.code === 'ALREADY_CLAIMED') {
@@ -61,7 +72,7 @@ export default function TaskDetailScreen() {
     } finally {
       setLoading(false);
     }
-  }, [family, activeChildId, id]);
+  }, [family, activeChildId, id, task]);
 
   const handleSubmit = useCallback(async () => {
     if (!family || !myClaim) return;
@@ -72,7 +83,25 @@ export default function TaskDetailScreen() {
         onPress: async () => {
           setLoading(true);
           try {
-            await submitTaskCompletion(family.id, myClaim.id);
+            const outcome = await submitTaskCompletion(
+              family.id,
+              myClaim.id,
+              undefined,
+              {
+                autoApprove: Boolean(task?.autoApprove && !task?.requiresPhoto),
+                taskId: task?.id,
+              }
+            );
+            setCelebration({
+              visible: true,
+              title: outcome === 'approved' ? 'Instant Stars! ⚡' : 'Quest Crushed!',
+              sub:
+                outcome === 'approved'
+                  ? `Auto-approved! ⭐ +${task?.starValue ?? 0} stars earned!`
+                  : task
+                    ? `Sent to parent for ⭐ +${task.starValue}!`
+                    : 'Sent to parent!',
+            });
           } catch {
             Alert.alert('Error', 'Could not submit. Try again.');
           } finally {
@@ -81,7 +110,7 @@ export default function TaskDetailScreen() {
         },
       },
     ]);
-  }, [family, myClaim]);
+  }, [family, myClaim, task]);
 
   const handleRelease = useCallback(async () => {
     if (!family || !myClaim) return;
@@ -209,6 +238,13 @@ export default function TaskDetailScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <CelebrationOverlay
+        visible={celebration.visible}
+        message={celebration.title}
+        subMessage={celebration.sub}
+        onDismiss={() => setCelebration((prev) => ({ ...prev, visible: false }))}
+      />
     </SafeAreaView>
   );
 }

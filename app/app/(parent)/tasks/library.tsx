@@ -16,9 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '../../../src/services/firebase';
-import { createTask } from '../../../src/services/tasks';
+import { createTask, fetchTaskLibrary } from '../../../src/services/tasks';
 import { useFamilyStore } from '../../../src/stores/familyStore';
 import { useAuthStore } from '../../../src/stores/authStore';
 import type { TaskLibraryItem, Category, AgeGroup } from '../../../src/types';
@@ -58,8 +56,7 @@ export default function TaskLibraryBrowser() {
     if (libraryCache) return;
     (async () => {
       try {
-        const snap = await getDocs(collection(db, 'taskLibrary'));
-        const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as TaskLibraryItem);
+        const data = await fetchTaskLibrary();
         libraryCache = data;
         setItems(data);
       } catch (err) {
@@ -176,7 +173,6 @@ export default function TaskLibraryBrowser() {
         <FlashList
           data={filtered}
           renderItem={renderItem}
-          estimatedItemSize={160}
           numColumns={2}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.gridContent}

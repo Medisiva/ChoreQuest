@@ -1,65 +1,31 @@
-// C-08: Child Leaderboard Screen
-// Family leaderboard: parents AND kids compete on the SAME board.
-// Period selector: Weekly | Monthly | All Time.
-// Uses Nunito fonts (child mode), starGold accent.
+// C-08: Child Leaderboard Screen — Family Podium Redesign
+// Top-3 visual podium (Gold #1 with animated crown, Silver #2, Bronze #3)
+// putting kids AND parents head-to-head, followed by ranked family rows in FlashList.
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
-  FlatList,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { useChildSessionStore } from '../../../../src/stores/childSessionStore';
+import { FlashList } from '@shopify/flash-list';
+import { useChildSessionStore } from '../../../src/stores/childSessionStore';
+import { useFamilyStore } from '../../../src/stores/familyStore';
+import { subscribeToLeaderboard } from '../../../src/services/stars';
+import { getAvatarEmoji } from '../../../src/constants/badges';
+import FamilyPodium, { type PodiumEntry } from '../../../src/components/shared/FamilyPodium';
 import {
   colors,
   spacing,
   radius,
-  typography,
   layout,
   shadows,
-} from '../../../../src/constants/tokens';
-
-// ── Types ────────────────────────────────────────────────────────────────────
+} from '../../../src/constants/tokens';
+import type { LeaderboardSummary } from '../../../src/types';
 
 type Period = 'weekly' | 'monthly' | 'allTime';
-
-interface LeaderboardEntry {
-  id: string;
-  name: string;
-  avatarEmoji: string;
-  stars: number;
-  role: 'parent' | 'child';
-}
-
-// ── Mock Data ────────────────────────────────────────────────────────────────
-
-const MOCK_DATA: Record<Period, LeaderboardEntry[]> = {
-  weekly: [
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 42, role: 'child' },
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 35, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 28, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 22, role: 'parent' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 15, role: 'child' },
-  ],
-  monthly: [
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 168, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 142, role: 'parent' },
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 130, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 112, role: 'child' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 65, role: 'child' },
-  ],
-  allTime: [
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 1240, role: 'parent' },
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 1180, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 980, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 720, role: 'child' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 340, role: 'child' },
-  ],
-};
 
 const PERIOD_LABELS: Record<Period, string> = {
   weekly: 'Weekly',
@@ -67,267 +33,297 @@ const PERIOD_LABELS: Record<Period, string> = {
   allTime: 'All Time',
 };
 
-// ── Components ───────────────────────────────────────────────────────────────
-
-function PeriodTab({
-  period,
-  active,
-  onPress,
-}: {
-  period: Period;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <TouchableOpacity
-      style={[styles.tab, active && styles.tabActive]}
-      activeOpacity={0.7}
-      onPress={onPress}
-    >
-      <Text style={[styles.tabText, active && styles.tabTextActive]}>
-        {PERIOD_LABELS[period]}
-      </Text>
-    </TouchableOpacity>
-  );
-}
-
-function LeaderboardRow({
-  entry,
-  rank,
-  isCurrentUser,
-}: {
-  entry: LeaderboardEntry;
-  rank: number;
-  isCurrentUser: boolean;
-}) {
-  const isWinner = rank === 1;
-
-  return (
-    <View
-      style={[
-        styles.row,
-        isCurrentUser && styles.rowHighlighted,
-        isWinner && styles.rowWinner,
-      ]}
-    >
-      <View style={styles.rankContainer}>
-        {isWinner ? (
-          <Text style={styles.crownIcon}>👑</Text>
-        ) : (
-          <Text style={styles.rankText}>{rank}</Text>
-        )}
-      </View>
-
-      <View style={styles.avatarContainer}>
-        <Text style={styles.avatarEmoji}>{entry.avatarEmoji}</Text>
-      </View>
-
-      <View style={styles.nameContainer}>
-        <Text style={styles.nameText}>{entry.name}</Text>
-        <Text style={styles.roleText}>
-          {entry.role === 'parent' ? 'Parent' : 'Kid'}
-        </Text>
-      </View>
-
-      <View style={styles.starsContainer}>
-        <Text style={styles.starsText}>⭐ {entry.stars}</Text>
-      </View>
-    </View>
-  );
-}
-
-// ── Main Screen ──────────────────────────────────────────────────────────────
-
 export default function ChildLeaderboard() {
-  const router = useRouter();
   const activeChildId = useChildSessionStore((s) => s.activeChildId);
+  const family = useFamilyStore((s) => s.family);
+  const parents = useFamilyStore((s) => s.parents);
+  const children = useFamilyStore((s) => s.children);
   const [period, setPeriod] = useState<Period>('weekly');
+  const [summary, setSummary] = useState<LeaderboardSummary | null>(null);
 
-  const entries = MOCK_DATA[period];
+  useEffect(() => {
+    if (!family?.id) return;
+    return subscribeToLeaderboard(family.id, setSummary);
+  }, [family?.id]);
+
+  const entries = useMemo<PodiumEntry[]>(() => {
+    const scoreMap = summary?.[period] ?? {};
+    const list: PodiumEntry[] = [];
+
+    for (const p of parents) {
+      const stars =
+        scoreMap[p.id] ?? (period === 'allTime' ? p.totalStarsEarned : 0);
+      list.push({
+        id: p.id,
+        name: p.displayName,
+        avatarEmoji: getAvatarEmoji(p.avatarId),
+        stars,
+        role: 'parent',
+      });
+    }
+
+    for (const c of children) {
+      const stars =
+        scoreMap[c.id] ?? (period === 'allTime' ? c.totalStarsEarned : 0);
+      list.push({
+        id: c.id,
+        name: c.nickname,
+        avatarEmoji: getAvatarEmoji(c.avatarId),
+        stars,
+        role: 'child',
+      });
+    }
+
+    return list.sort((a, b) => b.stars - a.stars);
+  }, [summary, period, parents, children]);
+
+  const myRank = useMemo(() => {
+    const idx = entries.findIndex((e) => e.id === activeChildId);
+    return idx >= 0 ? idx + 1 : null;
+  }, [entries, activeChildId]);
+
+  const remainingEntries = entries.slice(3);
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backButton}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.backText}>{'< Back'}</Text>
-        </TouchableOpacity>
-        <Text style={styles.heading}>Family Leaderboard</Text>
-      </View>
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.page}>
+        {/* Curved Royal Blue Podium Header */}
+        <View style={styles.podiumHeader}>
+          <Text style={styles.heading}>Family Podium 🏆</Text>
+          <Text style={styles.subtitle}>
+            {myRank
+              ? `You are #${myRank} in ${family?.familyName ?? 'your family'}!`
+              : 'Kids & parents compete together!'}
+          </Text>
 
-      {/* Period Selector */}
-      <View style={styles.tabBar}>
-        {(['weekly', 'monthly', 'allTime'] as Period[]).map((p) => (
-          <PeriodTab
-            key={p}
-            period={p}
-            active={period === p}
-            onPress={() => setPeriod(p)}
-          />
-        ))}
-      </View>
-
-      {/* Leaderboard List */}
-      <FlatList
-        data={entries}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        renderItem={({ item, index }) => (
-          <LeaderboardRow
-            entry={item}
-            rank={index + 1}
-            isCurrentUser={item.id === activeChildId}
-          />
-        )}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>
-              No leaderboard data yet. Start earning stars!
-            </Text>
+          {/* Period Switcher */}
+          <View style={styles.tabBar}>
+            {(['weekly', 'monthly', 'allTime'] as Period[]).map((p) => {
+              const active = period === p;
+              return (
+                <TouchableOpacity
+                  key={p}
+                  style={[styles.tab, active && styles.tabActive]}
+                  activeOpacity={0.8}
+                  onPress={() => setPeriod(p)}
+                >
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                    {PERIOD_LABELS[p]}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        }
-      />
+
+          <FamilyPodium entries={entries} currentUserId={activeChildId} />
+        </View>
+
+        {/* Ranked Standings Below Podium */}
+        <View style={styles.listWrapper}>
+          <Text style={styles.standingsTitle}>
+            {remainingEntries.length > 0 ? 'More Family Racers' : 'Full Family Standings'}
+          </Text>
+
+          <FlashList
+            data={remainingEntries.length > 0 ? remainingEntries : entries}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            renderItem={({ item, index }) => {
+              const rank = remainingEntries.length > 0 ? index + 4 : index + 1;
+              const isMe = item.id === activeChildId;
+              return (
+                <View style={[styles.row, isMe && styles.rowHighlighted]}>
+                  <Text style={styles.rankText}>#{rank}</Text>
+                  <View style={styles.avatarBox}>
+                    <Text style={styles.avatarEmoji}>{item.avatarEmoji}</Text>
+                  </View>
+                  <View style={styles.nameCol}>
+                    <View style={styles.nameRow}>
+                      <Text style={styles.nameText} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      {isMe && (
+                        <View style={styles.youBadge}>
+                          <Text style={styles.youBadgeText}>YOU</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.roleText}>
+                      {item.role === 'parent' ? 'Parent' : 'Kid'}
+                    </Text>
+                  </View>
+                  <View style={styles.starPill}>
+                    <Text style={styles.starPillText}>⭐ {item.stars}</Text>
+                  </View>
+                </View>
+              );
+            }}
+            ListEmptyComponent={
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>
+                  Complete quests to claim the #1 spot on the podium!
+                </Text>
+              </View>
+            }
+          />
+        </View>
+      </View>
     </SafeAreaView>
   );
 }
 
-// ── Styles ──────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
+    backgroundColor: colors.indigo900,
+  },
+  page: {
+    flex: 1,
     backgroundColor: colors.cloud,
   },
-  header: {
+  podiumHeader: {
+    backgroundColor: colors.indigo900,
     paddingHorizontal: layout.screenPadding,
-    paddingTop: spacing[2],
-    paddingBottom: spacing[4],
-  },
-  backButton: {
-    minHeight: layout.minTapTarget,
-    justifyContent: 'center',
-  },
-  backText: {
-    ...typography.childLabel,
-    color: colors.navy700,
+    paddingTop: spacing[3],
+    paddingBottom: spacing[5],
+    borderBottomLeftRadius: radius.xxl,
+    borderBottomRightRadius: radius.xxl,
   },
   heading: {
-    ...typography.childHeading1,
-    color: colors.navy900,
-    marginTop: spacing[1],
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 26,
+    color: colors.white,
+    textAlign: 'center',
   },
-
-  // Tabs
+  subtitle: {
+    fontFamily: 'Nunito_700Bold',
+    fontSize: 13,
+    color: colors.skyLight,
+    textAlign: 'center',
+    marginTop: 2,
+  },
   tabBar: {
     flexDirection: 'row',
-    marginHorizontal: layout.screenPadding,
-    marginBottom: spacing[4],
-    backgroundColor: colors.white,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     borderRadius: radius.lg,
-    padding: spacing[1],
-    ...shadows.elevation1,
+    padding: 4,
+    marginTop: spacing[3],
+    gap: 4,
   },
   tab: {
     flex: 1,
-    paddingVertical: spacing[3],
+    paddingVertical: spacing[2],
     borderRadius: radius.md,
     alignItems: 'center',
   },
   tabActive: {
-    backgroundColor: colors.starGold,
+    backgroundColor: colors.white,
+    ...shadows.elevation1,
   },
   tabText: {
-    ...typography.childLabel,
-    color: colors.ink400,
-  },
-  tabTextActive: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 12,
     color: colors.white,
   },
-
-  // List
-  listContent: {
-    paddingHorizontal: layout.screenPadding,
-    paddingBottom: layout.tabBarHeight + spacing[4],
+  tabTextActive: {
+    color: colors.indigo900,
   },
-
-  // Row
+  listWrapper: {
+    flex: 1,
+    paddingHorizontal: layout.screenPadding,
+    paddingTop: spacing[4],
+  },
+  standingsTitle: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 15,
+    color: colors.indigo900,
+    marginBottom: spacing[2],
+  },
+  listContent: {
+    paddingBottom: layout.tabBarHeight + spacing[6],
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.white,
     borderRadius: radius.lg,
-    padding: spacing[4],
+    borderWidth: 2,
+    borderColor: colors.skyLight,
+    padding: spacing[3],
     marginBottom: spacing[2],
+    gap: spacing[3],
     ...shadows.elevation1,
   },
   rowHighlighted: {
-    borderWidth: 2,
-    borderColor: colors.navy500,
-  },
-  rowWinner: {
-    backgroundColor: colors.cream,
-    borderWidth: 2,
-    borderColor: colors.starGold,
-  },
-
-  rankContainer: {
-    width: 36,
-    alignItems: 'center',
+    borderColor: colors.oceanBlue,
+    backgroundColor: colors.skyLight,
   },
   rankText: {
-    ...typography.childHeading2,
-    color: colors.ink400,
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 15,
+    color: colors.ink600,
+    width: 28,
+    textAlign: 'center',
   },
-  crownIcon: {
-    fontSize: 24,
-  },
-
-  avatarContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.full,
-    backgroundColor: colors.cloud,
-    justifyContent: 'center',
+  avatarBox: {
+    width: 42,
+    height: 42,
+    borderRadius: radius.md,
+    backgroundColor: colors.ink100,
     alignItems: 'center',
-    marginRight: spacing[3],
+    justifyContent: 'center',
   },
   avatarEmoji: {
-    fontSize: 28,
+    fontSize: 22,
   },
-
-  nameContainer: {
+  nameCol: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+  },
   nameText: {
-    ...typography.childHeading2,
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 15,
     color: colors.ink950,
-    fontSize: 18,
+  },
+  youBadge: {
+    backgroundColor: colors.royalBlue,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+  },
+  youBadgeText: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 10,
+    color: colors.white,
   },
   roleText: {
-    ...typography.caption,
-    color: colors.ink400,
+    fontFamily: 'Nunito_600SemiBold',
+    fontSize: 12,
+    color: colors.ink600,
   },
-
-  starsContainer: {
-    marginLeft: spacing[2],
+  starPill: {
+    backgroundColor: colors.goldLight,
+    paddingHorizontal: spacing[3],
+    paddingVertical: 5,
+    borderRadius: radius.md,
   },
-  starsText: {
-    ...typography.childLabel,
-    color: colors.starGold,
-    fontSize: 16,
+  starPillText: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 14,
+    color: colors.goldText,
   },
-
-  // Empty
-  emptyContainer: {
-    paddingVertical: spacing[10],
+  emptyBox: {
+    padding: spacing[6],
     alignItems: 'center',
   },
   emptyText: {
-    ...typography.childBody,
-    color: colors.ink400,
+    fontFamily: 'Nunito_700Bold',
+    fontSize: 14,
+    color: colors.ink600,
     textAlign: 'center',
   },
 });

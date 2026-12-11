@@ -13,12 +13,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useForm, Controller } from 'react-hook-form';
 import { router } from 'expo-router';
-import { signIn, signInWithGoogle, signInWithApple } from '@/services/auth';
+import { signIn } from '@/services/auth';
 
 // Brand colors
 const navy900 = '#1A3E6E';
 const blue500 = '#4A90D9';
-const coral = '#FF6B6B';
 const ink950 = '#1A1A2E';
 const ink600 = '#555555';
 const ink400 = '#9CA3AF';
@@ -54,9 +53,13 @@ export default function LoginScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      await signIn(data.email, data.password);
-    } catch (err: any) {
-      setError(err.message || 'Failed to sign in. Please try again.');
+      const result = await signIn(data.email.trim(), data.password);
+      if (!result.success) {
+        setError(result.message);
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to sign in. Please try again.';
+      setError(message);
     } finally {
       setIsLoading(false);
     }
@@ -64,26 +67,14 @@ export default function LoginScreen() {
 
   const handleGoogleSignIn = async () => {
     setIsSocialLoading('google');
-    setError(null);
-    try {
-      await signInWithGoogle();
-    } catch (err: any) {
-      setError(err.message || 'Google sign-in failed. Please try again.');
-    } finally {
-      setIsSocialLoading(null);
-    }
+    setError('Google sign-in requires configuring an Expo Google OAuth client ID in .env.');
+    setIsSocialLoading(null);
   };
 
   const handleAppleSignIn = async () => {
     setIsSocialLoading('apple');
-    setError(null);
-    try {
-      await signInWithApple();
-    } catch (err: any) {
-      setError(err.message || 'Apple sign-in failed. Please try again.');
-    } finally {
-      setIsSocialLoading(null);
-    }
+    setError('Apple sign-in requires configuring Apple Authentication in EAS / app.json.');
+    setIsSocialLoading(null);
   };
 
   return (

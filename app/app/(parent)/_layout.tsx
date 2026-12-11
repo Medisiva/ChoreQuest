@@ -4,7 +4,7 @@
 
 import { Tabs } from 'expo-router';
 import { Text, StyleSheet, View } from 'react-native';
-import { colors, layout, typography } from '../../../src/constants/tokens';
+import { colors, layout, typography } from '../../src/constants/tokens';
 
 type TabIconProps = {
   emoji: string;
@@ -91,6 +91,10 @@ export default function ParentLayout() {
       />
       <Tabs.Screen
         name="rewards"
+        options={{ href: null }}
+      />
+      <Tabs.Screen
+        name="settings"
         options={{ href: null }}
       />
     </Tabs>

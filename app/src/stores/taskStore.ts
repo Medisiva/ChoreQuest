@@ -1,20 +1,15 @@
 // taskStore (Zustand)
-// Populated on child session start (not on auth).
-// Opens TWO onSnapshot listeners:
-//   1. tasks subcollection filtered by isActive=true
-//   2. taskClaims where status in ['claimed', 'submitted']
+// Opens onSnapshot listeners on active tasks and active/recent claims via typed converters.
 // Components subscribe to Zustand only — never call Firestore directly.
 
 import { create } from 'zustand';
 import {
-  collection,
   query,
   where,
   onSnapshot,
-  orderBy,
   Unsubscribe,
 } from 'firebase/firestore';
-import { db } from '../services/firebase';
+import { tasksRef, taskClaimsRef } from '../services/firestore';
 import type { Task, TaskClaim, Category, AgeGroup } from '../types';
 
 interface TaskState {
@@ -40,16 +35,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
     // Listener 1: Active tasks
     const tasksQuery = query(
-      collection(db, 'families', familyId, 'tasks'),
+      tasksRef(familyId),
       where('isActive', '==', true)
     );
 
     const unsubTasks = onSnapshot(
       tasksQuery,
       (snapshot) => {
-        const tasks = snapshot.docs.map(
-          (doc) => ({ id: doc.id, ...doc.data() }) as Task
-        );
+        const tasks = snapshot.docs.map((d) => d.data());
         set({ tasks, loading: false, error: null });
       },
       (error) => {
@@ -58,18 +51,16 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       }
     );
 
-    // Listener 2: Active claims (claimed or submitted)
+    // Listener 2: Active and recently approved claims
     const claimsQuery = query(
-      collection(db, 'families', familyId, 'taskClaims'),
-      where('status', 'in', ['claimed', 'submitted'])
+      taskClaimsRef(familyId),
+      where('status', 'in', ['claimed', 'submitted', 'approved'])
     );
 
     const unsubClaims = onSnapshot(
       claimsQuery,
       (snapshot) => {
-        const claims = snapshot.docs.map(
-          (doc) => ({ id: doc.id, ...doc.data() }) as TaskClaim
-        );
+        const claims = snapshot.docs.map((d) => d.data());
         set({ claims });
       },
       (error) => {
@@ -78,7 +69,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       }
     );
 
-    // Return combined unsubscribe
     return () => {
       unsubTasks();
       unsubClaims();

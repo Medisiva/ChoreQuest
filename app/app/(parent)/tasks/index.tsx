@@ -130,7 +130,6 @@ export default function TaskPoolManager() {
         <FlashList
           data={filteredTasks}
           renderItem={renderTask}
-          estimatedItemSize={80}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
         />

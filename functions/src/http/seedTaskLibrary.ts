@@ -31,16 +31,30 @@ function titleToDocId(title: string): string {
 }
 
 /**
- * HTTP Cloud Function that seeds the `taskLibrary` Firestore collection
- * from the taskLibrary.json data file.
- *
- * - Reads taskLibrary.json from the deployed functions bundle
- * - Uses batch writes (max 500 per batch)
- * - Checks if each doc already exists (idempotent)
- * - Returns count of newly seeded items
+ * Authenticated HTTP Cloud Function that seeds the `taskLibrary` Firestore collection
+ * from the taskLibrary.json data file (idempotent).
  */
-export const seedTaskLibrary = onRequest(async (req, res) => {
+export const seedTaskLibrary = onRequest({ cors: true }, async (req, res) => {
   logger.info("seedTaskLibrary: execution started");
+
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Method not allowed" });
+    return;
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+
+  try {
+    const token = authHeader.split("Bearer ")[1];
+    await admin.auth().verifyIdToken(token);
+  } catch {
+    res.status(401).json({ error: "Invalid or expired auth token" });
+    return;
+  }
 
   const db = admin.firestore();
   const dataPath = path.resolve(__dirname, "../../data/taskLibrary.json");
@@ -73,8 +87,8 @@ export const seedTaskLibrary = onRequest(async (req, res) => {
     return;
   }
 
-  // Write in batches of 500
-  const BATCH_SIZE = 500;
+  // Write in batches of 450 (under Firestore 500-op limit)
+  const BATCH_SIZE = 450;
   let seededCount = 0;
 
   for (let i = 0; i < newTasks.length; i += BATCH_SIZE) {
@@ -97,9 +111,9 @@ export const seedTaskLibrary = onRequest(async (req, res) => {
       };
 
       if (task.isMilestone) {
-        data.milestoneSteps = task.milestoneSteps;
-        data.starsPerStep = task.starsPerStep;
-        data.milestoneBonus = task.milestoneBonus;
+        if (task.milestoneSteps !== undefined) data.milestoneSteps = task.milestoneSteps;
+        if (task.starsPerStep !== undefined) data.starsPerStep = task.starsPerStep;
+        if (task.milestoneBonus !== undefined) data.milestoneBonus = task.milestoneBonus;
       }
 
       batch.set(docRef, data);

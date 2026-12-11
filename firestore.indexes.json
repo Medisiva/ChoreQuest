@@ -81,6 +81,22 @@
         { "fieldPath": "childProfileId", "order": "ASCENDING" },
         { "fieldPath": "clearedByParentAt", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "tasks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "recurrenceType", "order": "ASCENDING" },
+        { "fieldPath": "isActive", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "consequenceDefinitions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "childProfileId", "order": "ASCENDING" },
+        { "fieldPath": "level", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

@@ -2,26 +2,35 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
 
-// ── Types ──────────────────────────────────────────────────────────────────────
+// ── Types (aligned with app/src/types/index.ts Task) ──────────────────────────
 
 type RecurrenceType = "daily" | "weekly" | "monthly";
 
 interface TaskData {
+  familyAccountId?: string;
   title: string;
-  description: string;
-  starsReward: number;
-  recurrenceType: RecurrenceType;
-  isActive: boolean;
-  assignedTo: string | null;
-  createdAt: admin.firestore.Timestamp;
-  categoryId: string;
+  description?: string;
+  category: string;
+  starValue: number;
   difficulty: string;
-  [key: string]: unknown; // allow other fields without casting to any
+  ageGroupSuggestion: string;
+  isActive: boolean;
+  requiresPhoto?: boolean;
+  isMilestone?: boolean;
+  milestoneSteps?: number;
+  starsPerStep?: number;
+  milestoneBonus?: number;
+  recurrenceType: RecurrenceType | "none";
+  recurrenceDays?: number[];
+  createdByParentId: string;
+  isInstance?: boolean;
+  [key: string]: unknown;
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
 const FAMILY_BATCH_SIZE = 10;
+const WRITE_BATCH_LIMIT = 450;
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -40,12 +49,12 @@ function getPeriodKey(recurrenceType: RecurrenceType, date: Date): string {
     case "daily":
       return `${yyyy}-${mm}-${dd}`;
     case "weekly": {
-      // ISO week number
-      const jan4 = new Date(Date.UTC(yyyy, 0, 4));
-      const dayOfYear =
-        Math.floor((date.getTime() - jan4.getTime()) / 86400000) + 4;
-      const weekNumber = Math.ceil(dayOfYear / 7);
-      return `${yyyy}-W${String(weekNumber).padStart(2, "0")}`;
+      const d = new Date(Date.UTC(yyyy, date.getUTCMonth(), date.getUTCDate()));
+      const dayNum = d.getUTCDay() || 7;
+      d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+      const weekNumber = Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+      return `${d.getUTCFullYear()}-W${String(weekNumber).padStart(2, "0")}`;
     }
     case "monthly":
       return `${yyyy}-${mm}`;
@@ -54,17 +63,22 @@ function getPeriodKey(recurrenceType: RecurrenceType, date: Date): string {
 
 /**
  * Processes recurrence generation for a single family.
- * Returns the number of new task instances created.
+ * Generated instances have `recurrenceType: "none"` and `isInstance: true`
+ * so they never match template queries and never self-replicate.
  */
 async function processFamily(
-  familyId: string,
+  familyDoc: admin.firestore.QueryDocumentSnapshot,
   recurrenceType: RecurrenceType,
-  periodKey: string,
+  periodKey: string
 ): Promise<number> {
+  if (familyDoc.data().isDeleted === true) {
+    return 0;
+  }
+
+  const familyId = familyDoc.id;
   const db = admin.firestore();
   const tasksRef = db.collection(`families/${familyId}/tasks`);
 
-  // Query active tasks with the matching recurrence type
   const tasksSnap = await tasksRef
     .where("recurrenceType", "==", recurrenceType)
     .where("isActive", "==", true)
@@ -74,51 +88,65 @@ async function processFamily(
     return 0;
   }
 
-  const batch = db.batch();
-  let created = 0;
+  const toCreate: { ref: admin.firestore.DocumentReference; data: Record<string, unknown> }[] = [];
 
   for (const taskDoc of tasksSnap.docs) {
     const taskData = taskDoc.data() as TaskData;
 
-    // Idempotency: check if an instance already exists for this period
-    const existingSnap = await tasksRef
-      .where("sourceTaskId", "==", taskDoc.id)
-      .where("periodKey", "==", periodKey)
-      .limit(1)
-      .get();
-
-    if (!existingSnap.empty) {
+    // Never clone already-generated instances
+    if (taskData.isInstance === true) {
       continue;
     }
 
-    // Create a new claim-ready task instance
-    const newTaskRef = tasksRef.doc();
-    batch.set(newTaskRef, {
+    // Deterministic doc ID per template + period guarantees idempotency without extra queries
+    const instanceId = `${taskDoc.id}_${periodKey}`;
+    const instanceRef = tasksRef.doc(instanceId);
+    const existingSnap = await instanceRef.get();
+    if (existingSnap.exists) {
+      continue;
+    }
+
+    const instanceData: Record<string, unknown> = {
+      familyAccountId: taskData.familyAccountId ?? familyId,
       title: taskData.title,
-      description: taskData.description,
-      starsReward: taskData.starsReward,
-      recurrenceType: taskData.recurrenceType,
-      categoryId: taskData.categoryId,
-      difficulty: taskData.difficulty,
-      assignedTo: taskData.assignedTo,
+      category: taskData.category ?? "Household",
+      starValue: taskData.starValue ?? 5,
+      difficulty: taskData.difficulty ?? "Easy",
+      ageGroupSuggestion: taskData.ageGroupSuggestion ?? "6-8",
       isActive: true,
+      requiresPhoto: taskData.requiresPhoto ?? false,
+      isMilestone: taskData.isMilestone ?? false,
+      recurrenceType: "none",
+      activeClaimId: null,
       isInstance: true,
       sourceTaskId: taskDoc.id,
       periodKey,
-      status: "open",
-      claimedBy: null,
-      completedAt: null,
-      approvedAt: null,
+      createdByParentId: taskData.createdByParentId ?? "system",
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    created++;
+    };
+
+    if (taskData.description !== undefined && taskData.description !== "") {
+      instanceData.description = taskData.description;
+    }
+    if (taskData.isMilestone) {
+      if (taskData.milestoneSteps !== undefined) instanceData.milestoneSteps = taskData.milestoneSteps;
+      if (taskData.starsPerStep !== undefined) instanceData.starsPerStep = taskData.starsPerStep;
+      if (taskData.milestoneBonus !== undefined) instanceData.milestoneBonus = taskData.milestoneBonus;
+    }
+
+    toCreate.push({ ref: instanceRef, data: instanceData });
   }
 
-  if (created > 0) {
+  for (let i = 0; i < toCreate.length; i += WRITE_BATCH_LIMIT) {
+    const batch = db.batch();
+    const chunk = toCreate.slice(i, i + WRITE_BATCH_LIMIT);
+    for (const item of chunk) {
+      batch.set(item.ref, item.data);
+    }
     await batch.commit();
   }
 
-  return created;
+  return toCreate.length;
 }
 
 /**
@@ -129,32 +157,30 @@ async function generateRecurrences(recurrenceType: RecurrenceType): Promise<void
   const now = new Date();
   const periodKey = getPeriodKey(recurrenceType, now);
 
-  logger.info(`recurrenceGenerate START`, { recurrenceType, periodKey });
+  logger.info("recurrenceGenerate START", { recurrenceType, periodKey });
 
   const db = admin.firestore();
   const familiesSnap = await db.collection("families").get();
 
   if (familiesSnap.empty) {
-    logger.info(`recurrenceGenerate END - no families`, { recurrenceType });
+    logger.info("recurrenceGenerate END - no families", { recurrenceType });
     return;
   }
 
-  const familyIds = familiesSnap.docs.map((doc) => doc.id);
   let totalCreated = 0;
 
-  // Process families in parallel batches of FAMILY_BATCH_SIZE
-  for (let i = 0; i < familyIds.length; i += FAMILY_BATCH_SIZE) {
+  for (let i = 0; i < familiesSnap.docs.length; i += FAMILY_BATCH_SIZE) {
     const batchStart = Date.now();
-    const batch = familyIds.slice(i, i + FAMILY_BATCH_SIZE);
+    const batch = familiesSnap.docs.slice(i, i + FAMILY_BATCH_SIZE);
 
     const results = await Promise.all(
-      batch.map((familyId) => processFamily(familyId, recurrenceType, periodKey)),
+      batch.map((familyDoc) => processFamily(familyDoc, recurrenceType, periodKey))
     );
 
     const batchCreated = results.reduce((sum, count) => sum + count, 0);
     totalCreated += batchCreated;
 
-    logger.info(`recurrenceGenerate batch complete`, {
+    logger.info("recurrenceGenerate batch complete", {
       recurrenceType,
       batchIndex: Math.floor(i / FAMILY_BATCH_SIZE),
       familiesProcessed: batch.length,
@@ -163,9 +189,9 @@ async function generateRecurrences(recurrenceType: RecurrenceType): Promise<void
     });
   }
 
-  logger.info(`recurrenceGenerate END`, {
+  logger.info("recurrenceGenerate END", {
     recurrenceType,
-    totalFamilies: familyIds.length,
+    totalFamilies: familiesSnap.size,
     totalTasksCreated: totalCreated,
     totalDurationMs: Date.now() - startTime,
   });
@@ -177,19 +203,19 @@ export const dailyRecurrenceGenerate = onSchedule(
   "every day 00:01",
   async () => {
     await generateRecurrences("daily");
-  },
+  }
 );
 
 export const weeklyRecurrenceGenerate = onSchedule(
   "every monday 00:01",
   async () => {
     await generateRecurrences("weekly");
-  },
+  }
 );
 
 export const monthlyRecurrenceGenerate = onSchedule(
   "1 of month 00:01",
   async () => {
     await generateRecurrences("monthly");
-  },
+  }
 );

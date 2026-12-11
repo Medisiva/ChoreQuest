@@ -2,7 +2,7 @@
 // Child selector tabs, weekly/monthly progress, streak tracking,
 // active consequences, 13-week grid, and consequence history.
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -10,11 +10,21 @@ import {
   ScrollView,
   TouchableOpacity,
   Pressable,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, spacing, radius, typography, shadows, layout } from '../../../../src/constants/tokens';
+import { colors, spacing, radius, typography, shadows, layout } from '../../../src/constants/tokens';
+import { useFamilyStore } from '../../../src/stores/familyStore';
+import {
+  getChildPeriodStars,
+  getChildAccountabilityData,
+  confirmPendingConsequence,
+  clearActiveConsequence,
+} from '../../../src/services/stars';
+import { getAvatarEmoji } from '../../../src/constants/badges';
+import type { ConsequenceLevel } from '../../../src/types';
 
-// ── Placeholder types until Zustand stores are wired ──────────────────────────
+// ── View Models ───────────────────────────────────────────────────────────────
 
 interface Child {
   childId: string;
@@ -38,7 +48,7 @@ interface ActiveConsequence {
 
 interface WeekLog {
   weekIndex: number;
-  met: boolean | null; // null = future
+  met: boolean | null; // null = no log yet
   missLevel: number | null;
 }
 
@@ -49,60 +59,11 @@ interface ConsequenceHistory {
   missLevel: number;
 }
 
-// ── Mock data (replace with Zustand store subscriptions) ──────────────────────
-
-const MOCK_CHILDREN: Child[] = [
-  {
-    childId: 'c1',
-    displayName: 'Emma',
-    avatarEmoji: '🦄',
-    weeklyTargetStars: 20,
-    monthlyTargetStars: 80,
-    currentStreakWeeks: 3,
-    consecutiveMissWeeks: 0,
-  },
-  {
-    childId: 'c2',
-    displayName: 'Liam',
-    avatarEmoji: '🐉',
-    weeklyTargetStars: 15,
-    monthlyTargetStars: 60,
-    currentStreakWeeks: 0,
-    consecutiveMissWeeks: 1,
-  },
-];
-
-const MOCK_WEEKLY_STARS: Record<string, number> = { c1: 14, c2: 8 };
-const MOCK_MONTHLY_STARS: Record<string, number> = { c1: 52, c2: 30 };
-
-const MOCK_CONSEQUENCES: ActiveConsequence[] = [
-  {
-    consequenceId: 'cons1',
-    childId: 'c2',
-    name: 'No screen time Wednesday',
-    description: 'Missed weekly target — screen time paused for Wednesday.',
-    missLevel: 1,
-    periodType: 'weekly',
-    status: 'active',
-  },
-];
-
-function buildMockGrid(): WeekLog[] {
-  const grid: WeekLog[] = [];
-  for (let i = 0; i < 13; i++) {
-    if (i < 10) {
-      grid.push({ weekIndex: i, met: Math.random() > 0.3, missLevel: Math.random() > 0.7 ? 1 : null });
-    } else {
-      grid.push({ weekIndex: i, met: null, missLevel: null });
-    }
-  }
-  return grid;
+function levelToNumber(level?: ConsequenceLevel): number {
+  if (level === 'Red') return 3;
+  if (level === 'Orange') return 2;
+  return 1;
 }
-
-const MOCK_HISTORY: ConsequenceHistory[] = [
-  { consequenceId: 'h1', name: 'No screen time Wednesday', periodStart: '2026-03-09', missLevel: 1 },
-  { consequenceId: 'h2', name: 'Extra chore Saturday', periodStart: '2026-02-23', missLevel: 2 },
-];
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
@@ -249,7 +210,7 @@ function ThirteenWeekGrid({ weeks }: { weeks: WeekLog[] }) {
       <Text style={styles.cardTitle}>13-Week Overview</Text>
       <View style={styles.gridRow}>
         {weeks.map((week) => {
-          let bgColor = colors.ink400; // grey = future
+          let bgColor: string = colors.ink400; // grey = future
           if (week.met === true) {
             bgColor = colors.success;
           } else if (week.met === false) {
@@ -322,20 +283,137 @@ function ConsequenceHistorySection({ history }: { history: ConsequenceHistory[] 
 // ── Main Screen ───────────────────────────────────────────────────────────────
 
 export default function Accountability() {
-  const [selectedChildId, setSelectedChildId] = useState(MOCK_CHILDREN[0]?.childId ?? '');
-  const selectedChild = MOCK_CHILDREN.find((c) => c.childId === selectedChildId) ?? MOCK_CHILDREN[0];
+  const family = useFamilyStore((s) => s.family);
+  const storeChildren = useFamilyStore((s) => s.children);
 
-  const weeklyStars = MOCK_WEEKLY_STARS[selectedChildId] ?? 0;
-  const monthlyStars = MOCK_MONTHLY_STARS[selectedChildId] ?? 0;
-  const childConsequences = MOCK_CONSEQUENCES.filter(
-    (c) => c.childId === selectedChildId && c.status === 'active',
+  const children = useMemo<Child[]>(
+    () =>
+      storeChildren.map((c) => ({
+        childId: c.id,
+        displayName: c.nickname,
+        avatarEmoji: getAvatarEmoji(c.avatarId),
+        weeklyTargetStars: c.weeklyTargetStars,
+        monthlyTargetStars: c.monthlyTargetStars,
+        currentStreakWeeks: c.currentStreakWeeks,
+        consecutiveMissWeeks: c.consecutiveMissWeeks,
+      })),
+    [storeChildren]
   );
-  const weekGrid = buildMockGrid();
 
-  const handleMarkDone = useCallback((consequenceId: string) => {
-    // TODO: Wire to Firestore via service layer
-    console.log('Mark consequence done:', consequenceId);
-  }, []);
+  const [selectedChildId, setSelectedChildId] = useState(children[0]?.childId ?? '');
+  const [weeklyStars, setWeeklyStars] = useState(0);
+  const [monthlyStars, setMonthlyStars] = useState(0);
+  const [pendingConsequences, setPendingConsequences] = useState<ActiveConsequence[]>([]);
+  const [childConsequences, setChildConsequences] = useState<ActiveConsequence[]>([]);
+  const [history, setHistory] = useState<ConsequenceHistory[]>([]);
+  const [weekGrid, setWeekGrid] = useState<WeekLog[]>(() =>
+    Array.from({ length: 13 }, (_, i) => ({ weekIndex: i, met: null, missLevel: null }))
+  );
+
+  const isFamilyPaused = Boolean(
+    family?.pausedUntil && family.pausedUntil.toMillis() > Date.now()
+  );
+
+  useEffect(() => {
+    if (children.length > 0 && !children.some((c) => c.childId === selectedChildId)) {
+      setSelectedChildId(children[0].childId);
+    }
+  }, [children, selectedChildId]);
+
+  const selectedChild = children.find((c) => c.childId === selectedChildId) ?? children[0];
+
+  const loadChildData = useCallback(async () => {
+    if (!family?.id || !selectedChild) return;
+    try {
+      const [period, acc] = await Promise.all([
+        getChildPeriodStars(family.id, selectedChild.childId),
+        getChildAccountabilityData(family.id, selectedChild.childId),
+      ]);
+
+      setWeeklyStars(period.weeklyStars);
+      setMonthlyStars(period.monthlyStars);
+
+      setPendingConsequences(
+        acc.pendingConsequences.map((c) => ({
+          consequenceId: c.id,
+          childId: c.childProfileId,
+          name: c.name,
+          description: c.description,
+          missLevel: levelToNumber(c.level),
+          periodType: 'weekly',
+          status: 'active',
+        }))
+      );
+
+      setChildConsequences(
+        acc.activeConsequences.map((c) => ({
+          consequenceId: c.id,
+          childId: c.childProfileId,
+          name: c.name,
+          description: c.description,
+          missLevel: levelToNumber(c.level),
+          periodType: 'weekly',
+          status: 'active',
+        }))
+      );
+
+      setHistory(
+        acc.consequenceHistory.map((c) => ({
+          consequenceId: c.id,
+          name: c.name,
+          periodStart: c.activatedAt.toDate().toISOString().slice(0, 10),
+          missLevel: levelToNumber(c.level),
+        }))
+      );
+
+      // Build 13-week grid oldest -> newest
+      const logsChronological = [...acc.weeklyLogs].reverse();
+      const grid: WeekLog[] = Array.from({ length: 13 }, (_, i) => {
+        const log = logsChronological[i];
+        if (!log) {
+          return { weekIndex: i, met: null, missLevel: null };
+        }
+        return {
+          weekIndex: i,
+          met: log.met,
+          missLevel: log.missLevel ? levelToNumber(log.missLevel) : null,
+        };
+      });
+      setWeekGrid(grid);
+    } catch (err) {
+      console.warn('[Accountability] Failed to load child accountability data:', err);
+    }
+  }, [family?.id, selectedChild]);
+
+  useEffect(() => {
+    void loadChildData();
+  }, [loadChildData]);
+
+  const handleConfirmPending = useCallback(
+    async (consequenceId: string) => {
+      if (!family?.id) return;
+      try {
+        await confirmPendingConsequence(family.id, consequenceId);
+        await loadChildData();
+      } catch {
+        Alert.alert('Error', 'Could not activate consequence.');
+      }
+    },
+    [family?.id, loadChildData]
+  );
+
+  const handleMarkDone = useCallback(
+    async (consequenceId: string) => {
+      if (!family?.id) return;
+      try {
+        await clearActiveConsequence(family.id, consequenceId);
+        await loadChildData();
+      } catch {
+        Alert.alert('Error', 'Could not clear consequence. Try again.');
+      }
+    },
+    [family?.id, loadChildData]
+  );
 
   if (!selectedChild) {
     return (
@@ -357,10 +435,18 @@ export default function Accountability() {
       >
         <Text style={styles.heading}>Accountability</Text>
 
+        {isFamilyPaused && (
+          <View style={styles.pauseBanner}>
+            <Text style={styles.pauseBannerText}>
+              🌴 Vacation / Pause Mode active until {family?.pausedUntil?.toDate().toLocaleDateString()} — streaks &amp; consequences are safely paused.
+            </Text>
+          </View>
+        )}
+
         {/* Child selector tabs */}
         <ChildTabs
-          children={MOCK_CHILDREN}
-          selectedId={selectedChildId}
+          children={children}
+          selectedId={selectedChild.childId}
           onSelect={setSelectedChildId}
         />
 
@@ -372,6 +458,29 @@ export default function Accountability() {
 
         {/* Streak card */}
         <StreakCard streakWeeks={selectedChild.currentStreakWeeks} />
+
+        {/* Staged consequences awaiting parent confirmation */}
+        {pendingConsequences.map((cons) => (
+          <View key={cons.consequenceId} style={[styles.card, styles.pendingCard]}>
+            <Text style={styles.pendingTag}>⏸️ NEEDS YOUR CONFIRMATION</Text>
+            <Text style={styles.cardTitle}>{cons.name}</Text>
+            <Text style={styles.consequenceDesc}>{cons.description}</Text>
+            <View style={styles.pendingActionsRow}>
+              <TouchableOpacity
+                style={styles.confirmConsBtn}
+                onPress={() => void handleConfirmPending(cons.consequenceId)}
+              >
+                <Text style={styles.confirmConsText}>Activate</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.excuseConsBtn}
+                onPress={() => void handleMarkDone(cons.consequenceId)}
+              >
+                <Text style={styles.excuseConsText}>Excuse (No Penalty)</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))}
 
         {/* Active consequences */}
         {childConsequences.map((cons) => (
@@ -386,7 +495,7 @@ export default function Accountability() {
         <ThirteenWeekGrid weeks={weekGrid} />
 
         {/* Consequence history (collapsible) */}
-        <ConsequenceHistorySection history={MOCK_HISTORY} />
+        <ConsequenceHistorySection history={history} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -640,5 +749,54 @@ const styles = StyleSheet.create({
     color: colors.ink400,
     textAlign: 'center',
     marginTop: spacing[4],
+  },
+  pauseBanner: {
+    backgroundColor: colors.warningLight,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.goldMid,
+    padding: spacing[3],
+  },
+  pauseBannerText: {
+    ...typography.label,
+    color: colors.amber,
+  },
+  pendingCard: {
+    borderWidth: 2,
+    borderColor: colors.warning,
+    backgroundColor: colors.amberLight,
+  },
+  pendingTag: {
+    ...typography.caption,
+    fontFamily: 'Inter_700Bold',
+    color: colors.warning,
+    marginBottom: spacing[1],
+  },
+  pendingActionsRow: {
+    flexDirection: 'row',
+    gap: spacing[2],
+    marginTop: spacing[3],
+  },
+  confirmConsBtn: {
+    flex: 1,
+    backgroundColor: colors.danger,
+    paddingVertical: spacing[2],
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  confirmConsText: {
+    ...typography.label,
+    color: colors.white,
+  },
+  excuseConsBtn: {
+    flex: 1,
+    backgroundColor: colors.successLight,
+    paddingVertical: spacing[2],
+    borderRadius: radius.md,
+    alignItems: 'center',
+  },
+  excuseConsText: {
+    ...typography.label,
+    color: colors.success,
   },
 });

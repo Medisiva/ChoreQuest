@@ -20,6 +20,7 @@ import { useRouter } from 'expo-router';
 import { useForm, Controller } from 'react-hook-form';
 import { useFamilyStore } from '../../../src/stores/familyStore';
 import { addChildProfile } from '../../../src/services/families';
+import { hashPin } from '../../../src/utils/pinHash';
 import AvatarPicker from '../../../src/components/shared/AvatarPicker';
 import type { AgeGroup } from '../../../src/types';
 
@@ -226,17 +227,6 @@ export default function CreateChildScreen() {
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
-}
-
-// Simple PIN hashing — in production replace with bcryptjs
-async function hashPin(pin: string): Promise<string> {
-  // Using a simple hash for React Native compatibility
-  // bcryptjs (pure JS) should be added as a dependency for production
-  const encoder = new TextEncoder();
-  const data = encoder.encode(pin + 'chorequest-salt');
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 const styles = StyleSheet.create({

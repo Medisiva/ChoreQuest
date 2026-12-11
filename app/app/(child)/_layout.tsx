@@ -1,34 +1,51 @@
-// S1-Tab: Child mode bottom tab navigator (WFB-001)
-// 4 tabs: Home, Quests, Rewards, Me
-// Uses Expo Router Tabs with design tokens from DS-001
-// Active color varies per tab, no labels, larger icons, 48dp tap targets
+// Child mode playful floating tab dock
+// 5 kid-friendly tabs: Home, Quests, Prizes, Ranks, Me
+// Colorful pill highlights, crisp Nunito labels, large tap targets.
 
 import { Tabs } from 'expo-router';
 import { Text, StyleSheet, View } from 'react-native';
-import { colors, layout } from '../../../src/constants/tokens';
+import { colors, radius, shadows } from '../../src/constants/tokens';
 
-const TAB_COLORS = {
-  home: colors.starGold,
-  tasks: colors.coral,
-  rewards: colors.softPurple,
-  profile: colors.skyBlue,
+const TAB_THEME = {
+  home: { active: colors.goldDeep, bg: colors.warningLight },
+  tasks: { active: colors.orangeDeep, bg: colors.hobbiesLight },
+  rewards: { active: colors.purpleDeep, bg: colors.learningLight },
+  leaderboard: { active: colors.royalBlue, bg: colors.householdLight },
+  profile: { active: colors.oceanBlueDark, bg: colors.skyLight },
 } as const;
 
 type ChildTabIconProps = {
   emoji: string;
+  label: string;
   focused: boolean;
   activeColor: string;
+  activeBg: string;
 };
 
-function ChildTabIcon({ emoji, focused, activeColor }: ChildTabIconProps) {
+function ChildTabItem({
+  emoji,
+  label,
+  focused,
+  activeColor,
+  activeBg,
+}: ChildTabIconProps) {
   return (
     <View
       style={[
-        styles.iconContainer,
-        focused && { backgroundColor: activeColor + '20' },
+        styles.pill,
+        focused && { backgroundColor: activeBg },
       ]}
     >
-      <Text style={[styles.icon, focused && styles.iconActive]}>{emoji}</Text>
+      <Text style={[styles.emoji, focused && styles.emojiActive]}>{emoji}</Text>
+      <Text
+        style={[
+          styles.label,
+          { color: focused ? activeColor : colors.ink400 },
+        ]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
     </View>
   );
 }
@@ -40,19 +57,19 @@ export default function ChildLayout() {
         headerShown: false,
         tabBarStyle: styles.tabBar,
         tabBarShowLabel: false,
-        tabBarInactiveTintColor: colors.ink400,
       }}
     >
       <Tabs.Screen
         name="home"
         options={{
           title: 'Home',
-          tabBarActiveTintColor: TAB_COLORS.home,
           tabBarIcon: ({ focused }) => (
-            <ChildTabIcon
+            <ChildTabItem
               emoji="⭐"
+              label="Home"
               focused={focused}
-              activeColor={TAB_COLORS.home}
+              activeColor={TAB_THEME.home.active}
+              activeBg={TAB_THEME.home.bg}
             />
           ),
         }}
@@ -61,12 +78,13 @@ export default function ChildLayout() {
         name="tasks"
         options={{
           title: 'Quests',
-          tabBarActiveTintColor: TAB_COLORS.tasks,
           tabBarIcon: ({ focused }) => (
-            <ChildTabIcon
-              emoji="📜"
+            <ChildTabItem
+              emoji="🗺️"
+              label="Quests"
               focused={focused}
-              activeColor={TAB_COLORS.tasks}
+              activeColor={TAB_THEME.tasks.active}
+              activeBg={TAB_THEME.tasks.bg}
             />
           ),
         }}
@@ -74,13 +92,29 @@ export default function ChildLayout() {
       <Tabs.Screen
         name="rewards"
         options={{
-          title: 'Rewards',
-          tabBarActiveTintColor: TAB_COLORS.rewards,
+          title: 'Prizes',
           tabBarIcon: ({ focused }) => (
-            <ChildTabIcon
+            <ChildTabItem
               emoji="🎁"
+              label="Prizes"
               focused={focused}
-              activeColor={TAB_COLORS.rewards}
+              activeColor={TAB_THEME.rewards.active}
+              activeBg={TAB_THEME.rewards.bg}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="leaderboard"
+        options={{
+          title: 'Ranks',
+          tabBarIcon: ({ focused }) => (
+            <ChildTabItem
+              emoji="🏆"
+              label="Ranks"
+              focused={focused}
+              activeColor={TAB_THEME.leaderboard.active}
+              activeBg={TAB_THEME.leaderboard.bg}
             />
           ),
         }}
@@ -89,49 +123,58 @@ export default function ChildLayout() {
         name="profile"
         options={{
           title: 'Me',
-          tabBarActiveTintColor: TAB_COLORS.profile,
           tabBarIcon: ({ focused }) => (
-            <ChildTabIcon
+            <ChildTabItem
               emoji="😊"
+              label="Me"
               focused={focused}
-              activeColor={TAB_COLORS.profile}
+              activeColor={TAB_THEME.profile.active}
+              activeBg={TAB_THEME.profile.bg}
             />
           ),
         }}
       />
-      {/* Hidden routes — navigable via router.push() but not shown in tab bar */}
-      <Tabs.Screen
-        name="leaderboard"
-        options={{ href: null }}
-      />
-      <Tabs.Screen
-        name="requests"
-        options={{ href: null }}
-      />
+      {/* Hidden route — navigable via Ask a Parent CTA */}
+      <Tabs.Screen name="requests" options={{ href: null }} />
     </Tabs>
   );
 }
 
 const styles = StyleSheet.create({
   tabBar: {
-    height: layout.tabBarHeight,
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 12,
+    height: 70,
     backgroundColor: colors.white,
-    borderTopWidth: 1,
-    borderTopColor: colors.ink50,
-    paddingTop: 8,
-    paddingBottom: 16,
+    borderRadius: radius.xl,
+    borderTopWidth: 0,
+    borderWidth: 2,
+    borderColor: colors.skyLight,
+    paddingHorizontal: 6,
+    paddingBottom: 6,
+    paddingTop: 6,
+    ...shadows.elevation3,
   },
-  iconContainer: {
-    width: layout.minTapTarget,
-    height: layout.minTapTarget,
-    borderRadius: 24,
-    justifyContent: 'center',
+  pill: {
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: radius.lg,
+    minWidth: 58,
   },
-  icon: {
-    fontSize: 28,
+  emoji: {
+    fontSize: 20,
+    lineHeight: 24,
   },
-  iconActive: {
-    fontSize: 32,
+  emojiActive: {
+    fontSize: 22,
+  },
+  label: {
+    fontFamily: 'Nunito_800ExtraBold',
+    fontSize: 11,
+    marginTop: 2,
   },
 });

@@ -1,50 +1,37 @@
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
+import { incrementLeaderboardStars } from "../utils/leaderboard";
 
-// ── Types ──────────────────────────────────────────────────────────────────────
+// ── Types (aligned with app/src/types/index.ts) ───────────────────────────────
+
+type ConsequenceLevel = "Yellow" | "Orange" | "Red";
 
 interface ChildProfile {
-  childId: string;
-  displayName: string;
+  nickname: string;
   weeklyTargetStars: number;
   currentStreakWeeks: number;
   consecutiveMissWeeks: number;
+  streakThreshold?: number;
+  streakBonusStars?: number;
   starBalance: number;
+  totalStarsEarned: number;
   [key: string]: unknown;
 }
 
 interface ConsequenceDefinition {
-  consequenceId: string;
+  familyAccountId: string;
+  childProfileId: string;
+  level: ConsequenceLevel;
   name: string;
   description: string;
-  missLevel: number;
-  familyId: string;
-  isActive: boolean;
   [key: string]: unknown;
-}
-
-interface AccountabilityLog {
-  logId: string;
-  familyId: string;
-  childId: string;
-  periodType: "weekly" | "monthly";
-  periodStart: admin.firestore.Timestamp;
-  periodEnd: admin.firestore.Timestamp;
-  targetStars: number;
-  earnedStars: number;
-  met: boolean;
-  streakWeeks: number;
-  missLevel: number | null;
-  consequenceApplied: string | null;
-  bonusAwarded: number;
-  createdAt: admin.firestore.Timestamp;
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
-const STREAK_BONUS_THRESHOLD = 4; // 4 consecutive weeks → bonus
-const STREAK_BONUS_STARS = 5;
+const DEFAULT_STREAK_THRESHOLD = 4;
+const DEFAULT_STREAK_BONUS_STARS = 10;
 const FAMILY_BATCH_SIZE = 10;
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -53,9 +40,11 @@ const FAMILY_BATCH_SIZE = 10;
  * Returns Monday 00:00 UTC of the current week (ISO week: Mon-Sun).
  */
 function getWeekStart(date: Date): Date {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const d = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  );
   const dayOfWeek = d.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
-  const diff = dayOfWeek === 0 ? 6 : dayOfWeek - 1; // days since Monday
+  const diff = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
   d.setUTCDate(d.getUTCDate() - diff);
   return d;
 }
@@ -70,32 +59,26 @@ function getWeekEnd(weekStart: Date): Date {
   return d;
 }
 
-/**
- * Determines miss severity level:
- * 1 = Yellow (first miss), 2 = Orange, 3+ = Red
- */
-function getMissLevel(consecutiveMissWeeks: number): number {
-  return Math.min(consecutiveMissWeeks, 3);
+function getConsequenceLevel(consecutiveMissWeeks: number): ConsequenceLevel {
+  if (consecutiveMissWeeks >= 3) return "Red";
+  if (consecutiveMissWeeks === 2) return "Orange";
+  return "Yellow";
 }
 
 /**
- * Calculates total approved stars for a child within a date range
- * by querying the starTransactions subcollection.
+ * Calculates total earned stars for a child within a date range
+ * using the real StarTransaction schema (childProfileId, transactionType, deltaStars).
  */
-async function getApprovedStars(
+async function getEarnedStars(
   db: admin.firestore.Firestore,
   familyId: string,
-  childId: string,
+  childProfileId: string,
   periodStart: Date,
-  periodEnd: Date,
+  periodEnd: Date
 ): Promise<number> {
   const snap = await db
-    .collection("families")
-    .doc(familyId)
-    .collection("starTransactions")
-    .where("childId", "==", childId)
-    .where("type", "==", "earn")
-    .where("status", "==", "approved")
+    .collection(`families/${familyId}/starTransactions`)
+    .where("childProfileId", "==", childProfileId)
     .where("createdAt", ">=", admin.firestore.Timestamp.fromDate(periodStart))
     .where("createdAt", "<=", admin.firestore.Timestamp.fromDate(periodEnd))
     .get();
@@ -103,7 +86,11 @@ async function getApprovedStars(
   let total = 0;
   snap.forEach((doc) => {
     const data = doc.data();
-    total += (data.stars as number) || 0;
+    const txType = data.transactionType as string | undefined;
+    const delta = (data.deltaStars as number) || 0;
+    if (delta > 0 && (txType === "taskApproval" || txType === "bonusStar")) {
+      total += delta;
+    }
   });
   return total;
 }
@@ -117,211 +104,205 @@ async function processChild(
   childDoc: admin.firestore.QueryDocumentSnapshot,
   weekStart: Date,
   weekEnd: Date,
+  requireParentConfirm: boolean
 ): Promise<void> {
   const child = childDoc.data() as ChildProfile;
-  const childId = childDoc.id;
-
+  const childProfileId = childDoc.id;
   const periodStartTs = admin.firestore.Timestamp.fromDate(weekStart);
 
-  // ── Idempotency check: skip if log already exists for this period + child ──
+  // Idempotency check: skip if log already exists for this period + child
   const existingLog = await db
-    .collection("families")
-    .doc(familyId)
-    .collection("accountabilityLogs")
-    .where("childId", "==", childId)
+    .collection(`families/${familyId}/accountabilityLogs`)
+    .where("childProfileId", "==", childProfileId)
     .where("periodType", "==", "weekly")
     .where("periodStart", "==", periodStartTs)
     .limit(1)
     .get();
 
   if (!existingLog.empty) {
-    logger.info(`Weekly log already exists for child ${childId} in family ${familyId}, skipping.`);
+    logger.info(
+      `Weekly log already exists for child ${childProfileId} in family ${familyId}, skipping.`
+    );
     return;
   }
 
-  // ── Calculate earned stars ──
-  const earnedStars = await getApprovedStars(db, familyId, childId, weekStart, weekEnd);
-  const target = child.weeklyTargetStars || 0;
-  const met = earnedStars >= target;
+  const starsEarned = await getEarnedStars(
+    db,
+    familyId,
+    childProfileId,
+    weekStart,
+    weekEnd
+  );
+  const targetStars = child.weeklyTargetStars || 0;
+  const met = starsEarned >= targetStars;
 
   let newStreakWeeks = child.currentStreakWeeks || 0;
   let newConsecutiveMissWeeks = child.consecutiveMissWeeks || 0;
+  let missLevel: ConsequenceLevel | undefined;
+  let consequenceActivated = false;
   let bonusAwarded = 0;
-  let missLevel: number | null = null;
-  let consequenceApplied: string | null = null;
+
+  const childRef = db.doc(`families/${familyId}/childProfiles/${childProfileId}`);
 
   if (met) {
-    // ── Target met: update streak ──
     newStreakWeeks += 1;
     newConsecutiveMissWeeks = 0;
 
-    // ── Streak bonus via transaction ──
-    if (newStreakWeeks > 0 && newStreakWeeks % STREAK_BONUS_THRESHOLD === 0) {
-      bonusAwarded = STREAK_BONUS_STARS;
-      const childRef = db
-        .collection("families")
-        .doc(familyId)
-        .collection("children")
-        .doc(childId);
+    const threshold = child.streakThreshold ?? DEFAULT_STREAK_THRESHOLD;
+    const bonusStars = child.streakBonusStars ?? DEFAULT_STREAK_BONUS_STARS;
 
-      await db.runTransaction(async (tx) => {
-        const freshDoc = await tx.get(childRef);
-        const freshData = freshDoc.data() as ChildProfile;
-        const currentBalance = freshData.starBalance || 0;
-        tx.update(childRef, { starBalance: currentBalance + STREAK_BONUS_STARS });
-      });
-
-      // Record streak bonus as a star transaction
-      const bonusTxRef = db
-        .collection("families")
-        .doc(familyId)
-        .collection("starTransactions")
+    if (threshold > 0 && newStreakWeeks % threshold === 0 && bonusStars > 0) {
+      bonusAwarded = bonusStars;
+      const bonusTxnRef = db
+        .collection(`families/${familyId}/starTransactions`)
         .doc();
 
-      // We'll add this to the batch below — but since it's a separate concern,
-      // create it here as a simple set.
-      await bonusTxRef.set({
-        transactionId: bonusTxRef.id,
-        childId,
-        stars: STREAK_BONUS_STARS,
-        type: "bonus",
-        reason: `${STREAK_BONUS_THRESHOLD}-week streak bonus`,
-        status: "approved",
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      await db.runTransaction(async (tx) => {
+        const freshSnap = await tx.get(childRef);
+        if (!freshSnap.exists) return;
+        const freshData = freshSnap.data() as ChildProfile;
+        const currentBalance = freshData.starBalance || 0;
+        const totalEarned = freshData.totalStarsEarned || 0;
+
+        tx.update(childRef, {
+          starBalance: currentBalance + bonusStars,
+          totalStarsEarned: totalEarned + bonusStars,
+        });
+
+        tx.set(bonusTxnRef, {
+          familyAccountId: familyId,
+          childProfileId,
+          deltaStars: bonusStars,
+          transactionType: "streakBonus",
+          reason: `${threshold}-week streak bonus`,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
       });
 
+      await incrementLeaderboardStars(db, familyId, childProfileId, bonusStars);
       logger.info(
-        `Streak bonus of ${STREAK_BONUS_STARS} stars awarded to child ${childId} (streak: ${newStreakWeeks}).`,
+        `Streak bonus of ${bonusStars} stars awarded to child ${childProfileId} (streak: ${newStreakWeeks}).`
       );
     }
   } else {
-    // ── Target missed: update miss counter ──
     newConsecutiveMissWeeks += 1;
     newStreakWeeks = 0;
-    missLevel = getMissLevel(newConsecutiveMissWeeks);
+    missLevel = getConsequenceLevel(newConsecutiveMissWeeks);
 
-    // ── Check for consequence definition at this miss level ──
     const consequenceDefs = await db
-      .collection("families")
-      .doc(familyId)
-      .collection("consequenceDefinitions")
-      .where("missLevel", "==", missLevel)
-      .where("isActive", "==", true)
+      .collection(`families/${familyId}/consequenceDefinitions`)
+      .where("childProfileId", "==", childProfileId)
+      .where("level", "==", missLevel)
       .limit(1)
       .get();
 
     if (!consequenceDefs.empty) {
-      const consDef = consequenceDefs.docs[0].data() as ConsequenceDefinition;
-      consequenceApplied = consDef.name;
+      const defDoc = consequenceDefs.docs[0];
+      const consDef = defDoc.data() as ConsequenceDefinition;
+      consequenceActivated = true;
 
-      // Create active consequence document
       const activeConsRef = db
-        .collection("families")
-        .doc(familyId)
-        .collection("activeConsequences")
+        .collection(`families/${familyId}/activeConsequences`)
         .doc();
-
-      await activeConsRef.set({
-        consequenceId: activeConsRef.id,
-        childId,
-        familyId,
-        definitionId: consequenceDefs.docs[0].id,
+      const consBatch = db.batch();
+      consBatch.set(activeConsRef, {
+        familyAccountId: familyId,
+        childProfileId,
+        consequenceDefinitionId: defDoc.id,
+        level: missLevel,
         name: consDef.name,
         description: consDef.description,
-        missLevel,
-        periodType: "weekly" as const,
-        periodStart: periodStartTs,
-        status: "active",
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        status: requireParentConfirm ? "pending_confirmation" : "active",
+        activatedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
+      await consBatch.commit();
 
       logger.info(
-        `Consequence "${consDef.name}" applied to child ${childId} (miss level: ${missLevel}).`,
+        `Consequence "${consDef.name}" (${missLevel}) ${requireParentConfirm ? "staged for parent confirmation" : "applied"} for child ${childProfileId}.`
       );
     }
   }
 
-  // ── WriteBatch: accountability log + profile update (atomic) ──
+  // WriteBatch: accountability log + child profile counter updates
   const batch = db.batch();
+  const logRef = db.collection(`families/${familyId}/accountabilityLogs`).doc();
 
-  // 1. Write accountability log (write-once)
-  const logRef = db
-    .collection("families")
-    .doc(familyId)
-    .collection("accountabilityLogs")
-    .doc();
-
-  const logData: AccountabilityLog = {
-    logId: logRef.id,
-    familyId,
-    childId,
+  const logData: Record<string, unknown> = {
+    familyAccountId: familyId,
+    childProfileId,
     periodType: "weekly",
     periodStart: periodStartTs,
     periodEnd: admin.firestore.Timestamp.fromDate(weekEnd),
-    targetStars: target,
-    earnedStars,
+    starsEarned,
+    targetStars,
     met,
-    streakWeeks: newStreakWeeks,
-    missLevel,
-    consequenceApplied,
-    bonusAwarded,
+    consequenceActivated,
+    streakWeeksAtEval: newStreakWeeks,
     createdAt: admin.firestore.Timestamp.now(),
   };
 
+  if (missLevel !== undefined) {
+    logData.missLevel = missLevel;
+  }
+
   batch.set(logRef, logData);
-
-  // 2. Update child profile with new counters
-  const childRef = db
-    .collection("families")
-    .doc(familyId)
-    .collection("children")
-    .doc(childId);
-
   batch.update(childRef, {
     currentStreakWeeks: newStreakWeeks,
     consecutiveMissWeeks: newConsecutiveMissWeeks,
+    weeklyTaskCount: 0,
   });
 
   await batch.commit();
 
   logger.info(
-    `Weekly eval for child ${childId}: earned=${earnedStars}, target=${target}, met=${met}, streak=${newStreakWeeks}, missWeeks=${newConsecutiveMissWeeks}.`,
+    `Weekly eval for child ${childProfileId}: earned=${starsEarned}, target=${targetStars}, met=${met}, streak=${newStreakWeeks}, bonus=${bonusAwarded}.`
   );
 }
 
 /**
- * Process all children in a single family.
+ * Process all children in a single active, unpaused family.
  */
-async function processFamily(db: admin.firestore.Firestore, familyId: string): Promise<void> {
-  const weekStart = getWeekStart(new Date());
-  const weekEnd = getWeekEnd(weekStart);
-
-  const childrenSnap = await db
-    .collection("families")
-    .doc(familyId)
-    .collection("children")
-    .where("isActive", "==", true)
-    .get();
-
-  if (childrenSnap.empty) {
-    logger.info(`No active children in family ${familyId}, skipping.`);
+async function processFamily(
+  db: admin.firestore.Firestore,
+  familyDoc: admin.firestore.QueryDocumentSnapshot
+): Promise<void> {
+  const familyData = familyDoc.data();
+  if (familyData.isDeleted === true) {
     return;
   }
 
+  // Vacation / Pause Mode: skip evaluation so streaks and consequences are frozen
+  const pausedUntil = familyData.pausedUntil as admin.firestore.Timestamp | null | undefined;
+  if (pausedUntil && pausedUntil.toMillis() > Date.now()) {
+    logger.info(`Family ${familyDoc.id} is paused until ${pausedUntil.toDate().toISOString()}, skipping weekly eval.`);
+    return;
+  }
+
+  const familyId = familyDoc.id;
+  const weekStart = getWeekStart(new Date());
+  const weekEnd = getWeekEnd(weekStart);
+
+  const [settingsSnap, childrenSnap] = await Promise.all([
+    db.doc(`families/${familyId}/settings/config`).get(),
+    db.collection(`families/${familyId}/childProfiles`).get(),
+  ]);
+
+  if (childrenSnap.empty) {
+    return;
+  }
+
+  const requireParentConfirm =
+    (settingsSnap.data()?.requireParentConfirmForConsequences as boolean | undefined) ?? true;
+
   await Promise.all(
     childrenSnap.docs.map((childDoc) =>
-      processChild(db, familyId, childDoc, weekStart, weekEnd),
-    ),
+      processChild(db, familyId, childDoc, weekStart, weekEnd, requireParentConfirm)
+    )
   );
 }
 
 // ── Cloud Function ────────────────────────────────────────────────────────────
 
-/**
- * Weekly evaluation: runs every Sunday at 23:59 UTC.
- * For each family, for each child, evaluates whether the weekly star target was met.
- * Awards streak bonuses, applies consequences, and writes accountability logs.
- */
 export const weeklyEvaluation = onSchedule(
   {
     schedule: "59 23 * * 0", // Sunday 23:59 UTC
@@ -337,8 +318,6 @@ export const weeklyEvaluation = onSchedule(
     let lastDoc: admin.firestore.QueryDocumentSnapshot | undefined;
     let totalFamilies = 0;
 
-    // Paginate through families
-    // eslint-disable-next-line no-constant-condition
     while (true) {
       let query = db
         .collection("families")
@@ -350,13 +329,12 @@ export const weeklyEvaluation = onSchedule(
       }
 
       const familySnap = await query.get();
-
       if (familySnap.empty) {
         break;
       }
 
       await Promise.all(
-        familySnap.docs.map((doc) => processFamily(db, doc.id)),
+        familySnap.docs.map((doc) => processFamily(db, doc))
       );
 
       totalFamilies += familySnap.size;
@@ -368,5 +346,5 @@ export const weeklyEvaluation = onSchedule(
     }
 
     logger.info(`Weekly evaluation complete. Processed ${totalFamilies} families.`);
-  },
+  }
 );

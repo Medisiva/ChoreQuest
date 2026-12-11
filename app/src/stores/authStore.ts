@@ -17,11 +17,12 @@ interface AuthState {
 
   // Actions
   initialize: () => Unsubscribe;
+  setParentProfile: (profile: ParentUser | null) => void;
   setError: (error: string | null) => void;
   clearAuth: () => void;
 }
 
-export const useAuthStore = create<AuthState>((set, get) => ({
+export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   parentProfile: null,
   loading: true,
@@ -31,10 +32,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         try {
-          // Fetch parent profile from Firestore
-          // We need to find which family this parent belongs to
-          // The parentUser doc is stored at families/{familyId}/parentUsers/{uid}
-          // For now, we store a top-level mapping doc at parentProfiles/{uid}
           const profileRef = doc(db, 'parentProfiles', user.uid);
           const profileSnap = await getDoc(profileRef);
 
@@ -69,6 +66,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     return unsubscribe;
   },
+
+  setParentProfile: (parentProfile) => set({ parentProfile }),
 
   setError: (error) => set({ error }),
 

@@ -92,7 +92,6 @@ export default function RequestHistoryScreen() {
         <FlashList
           data={myRequests}
           renderItem={renderRequest}
-          estimatedItemSize={120}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
         />

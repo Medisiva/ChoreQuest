@@ -1,18 +1,20 @@
-// P-Leaderboard: Parent Leaderboard Screen
-// Same leaderboard as child but in parent theme (Inter font, navy900 accent).
-// Parents and kids on the SAME leaderboard — the key differentiator.
+// P-Leaderboard: Parent Leaderboard Screen with Top-3 Family Podium
+// Parents and kids compete on the SAME Family Podium — the key differentiator.
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
-  FlatList,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { useFamilyStore } from '../../../../src/stores/familyStore';
+import { useFamilyStore } from '../../../src/stores/familyStore';
+import { subscribeToLeaderboard } from '../../../src/services/stars';
+import { getAvatarEmoji } from '../../../src/constants/badges';
+import FamilyPodium, { type PodiumEntry } from '../../../src/components/shared/FamilyPodium';
 import {
   colors,
   spacing,
@@ -20,45 +22,10 @@ import {
   typography,
   layout,
   shadows,
-} from '../../../../src/constants/tokens';
-
-// ── Types ────────────────────────────────────────────────────────────────────
+} from '../../../src/constants/tokens';
+import type { LeaderboardSummary } from '../../../src/types';
 
 type Period = 'weekly' | 'monthly' | 'allTime';
-
-interface LeaderboardEntry {
-  id: string;
-  name: string;
-  avatarEmoji: string;
-  stars: number;
-  role: 'parent' | 'child';
-}
-
-// ── Mock Data ────────────────────────────────────────────────────────────────
-
-const MOCK_DATA: Record<Period, LeaderboardEntry[]> = {
-  weekly: [
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 42, role: 'child' },
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 35, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 28, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 22, role: 'parent' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 15, role: 'child' },
-  ],
-  monthly: [
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 168, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 142, role: 'parent' },
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 130, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 112, role: 'child' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 65, role: 'child' },
-  ],
-  allTime: [
-    { id: 'p1', name: 'Dad', avatarEmoji: '🧔', stars: 1240, role: 'parent' },
-    { id: 'c1', name: 'Mia', avatarEmoji: '🦊', stars: 1180, role: 'child' },
-    { id: 'p2', name: 'Mom', avatarEmoji: '👩', stars: 980, role: 'parent' },
-    { id: 'c2', name: 'Leo', avatarEmoji: '🐯', stars: 720, role: 'child' },
-    { id: 'c3', name: 'Sam', avatarEmoji: '🐸', stars: 340, role: 'child' },
-  ],
-};
 
 const PERIOD_LABELS: Record<Period, string> = {
   weekly: 'Weekly',
@@ -66,268 +33,291 @@ const PERIOD_LABELS: Record<Period, string> = {
   allTime: 'All Time',
 };
 
-// ── Components ───────────────────────────────────────────────────────────────
-
-function PeriodTab({
-  period,
-  active,
-  onPress,
-}: {
-  period: Period;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <TouchableOpacity
-      style={[styles.tab, active && styles.tabActive]}
-      activeOpacity={0.7}
-      onPress={onPress}
-    >
-      <Text style={[styles.tabText, active && styles.tabTextActive]}>
-        {PERIOD_LABELS[period]}
-      </Text>
-    </TouchableOpacity>
-  );
-}
-
-function LeaderboardRow({
-  entry,
-  rank,
-  isCurrentUser,
-}: {
-  entry: LeaderboardEntry;
-  rank: number;
-  isCurrentUser: boolean;
-}) {
-  const isWinner = rank === 1;
-
-  return (
-    <View
-      style={[
-        styles.row,
-        isCurrentUser && styles.rowHighlighted,
-        isWinner && styles.rowWinner,
-      ]}
-    >
-      <View style={styles.rankContainer}>
-        {isWinner ? (
-          <Text style={styles.crownIcon}>👑</Text>
-        ) : (
-          <Text style={styles.rankText}>{rank}</Text>
-        )}
-      </View>
-
-      <View style={styles.avatarContainer}>
-        <Text style={styles.avatarEmoji}>{entry.avatarEmoji}</Text>
-      </View>
-
-      <View style={styles.nameContainer}>
-        <Text style={styles.nameText}>{entry.name}</Text>
-        <Text style={styles.roleText}>
-          {entry.role === 'parent' ? 'Parent' : 'Kid'}
-        </Text>
-      </View>
-
-      <View style={styles.starsContainer}>
-        <Text style={styles.starsText}>⭐ {entry.stars}</Text>
-      </View>
-    </View>
-  );
-}
-
-// ── Main Screen ──────────────────────────────────────────────────────────────
-
 export default function ParentLeaderboard() {
   const router = useRouter();
+  const family = useFamilyStore((s) => s.family);
+  const parents = useFamilyStore((s) => s.parents);
+  const children = useFamilyStore((s) => s.children);
   const parentProfile = useFamilyStore((s) => s.parentProfile);
   const [period, setPeriod] = useState<Period>('weekly');
+  const [summary, setSummary] = useState<LeaderboardSummary | null>(null);
 
-  const entries = MOCK_DATA[period];
+  useEffect(() => {
+    if (!family?.id) return;
+    return subscribeToLeaderboard(family.id, setSummary);
+  }, [family?.id]);
+
+  const entries = useMemo<PodiumEntry[]>(() => {
+    const scoreMap = summary?.[period] ?? {};
+    const list: PodiumEntry[] = [];
+
+    for (const p of parents) {
+      const stars =
+        scoreMap[p.id] ?? (period === 'allTime' ? p.totalStarsEarned : 0);
+      list.push({
+        id: p.id,
+        name: p.displayName,
+        avatarEmoji: getAvatarEmoji(p.avatarId),
+        stars,
+        role: 'parent',
+      });
+    }
+
+    for (const c of children) {
+      const stars =
+        scoreMap[c.id] ?? (period === 'allTime' ? c.totalStarsEarned : 0);
+      list.push({
+        id: c.id,
+        name: c.nickname,
+        avatarEmoji: getAvatarEmoji(c.avatarId),
+        stars,
+        role: 'child',
+      });
+    }
+
+    return list.sort((a, b) => b.stars - a.stars);
+  }, [summary, period, parents, children]);
+
   const currentParentId = parentProfile?.id ?? null;
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backButton}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.backText}>{'< Back'}</Text>
-        </TouchableOpacity>
-        <Text style={styles.heading}>Family Leaderboard</Text>
-      </View>
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.page}>
+        <View style={styles.podiumHeader}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={styles.backButton}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.backText}>{'← Back'}</Text>
+          </TouchableOpacity>
+          <Text style={styles.heading}>Family Podium 🏆</Text>
+          <Text style={styles.subtitle}>
+            {family?.familyName ?? 'Your Family'} — Parents &amp; Kids Together
+          </Text>
 
-      {/* Period Selector */}
-      <View style={styles.tabBar}>
-        {(['weekly', 'monthly', 'allTime'] as Period[]).map((p) => (
-          <PeriodTab
-            key={p}
-            period={p}
-            active={period === p}
-            onPress={() => setPeriod(p)}
-          />
-        ))}
-      </View>
-
-      {/* Leaderboard List */}
-      <FlatList
-        data={entries}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        renderItem={({ item, index }) => (
-          <LeaderboardRow
-            entry={item}
-            rank={index + 1}
-            isCurrentUser={item.id === currentParentId}
-          />
-        )}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>
-              No leaderboard data yet. Complete tasks to get on the board!
-            </Text>
+          <View style={styles.tabBar}>
+            {(['weekly', 'monthly', 'allTime'] as Period[]).map((p) => {
+              const active = period === p;
+              return (
+                <TouchableOpacity
+                  key={p}
+                  style={[styles.tab, active && styles.tabActive]}
+                  activeOpacity={0.8}
+                  onPress={() => setPeriod(p)}
+                >
+                  <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                    {PERIOD_LABELS[p]}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        }
-      />
+
+          <FamilyPodium entries={entries} currentUserId={currentParentId} />
+        </View>
+
+        <View style={styles.listWrapper}>
+          <Text style={styles.standingsTitle}>Family Standings</Text>
+          <FlashList
+            data={entries}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            renderItem={({ item, index }) => {
+              const isMe = item.id === currentParentId;
+              return (
+                <View style={[styles.row, isMe && styles.rowHighlighted]}>
+                  <Text style={styles.rankText}>#{index + 1}</Text>
+                  <View style={styles.avatarBox}>
+                    <Text style={styles.avatarEmoji}>{item.avatarEmoji}</Text>
+                  </View>
+                  <View style={styles.nameCol}>
+                    <View style={styles.nameRow}>
+                      <Text style={styles.nameText}>{item.name}</Text>
+                      {isMe && (
+                        <View style={styles.youBadge}>
+                          <Text style={styles.youBadgeText}>YOU</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.roleText}>
+                      {item.role === 'parent' ? 'Parent' : 'Kid'}
+                    </Text>
+                  </View>
+                  <View style={styles.starPill}>
+                    <Text style={styles.starPillText}>⭐ {item.stars}</Text>
+                  </View>
+                </View>
+              );
+            }}
+            ListEmptyComponent={
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>
+                  No leaderboard data yet. Complete tasks to get on the board!
+                </Text>
+              </View>
+            }
+          />
+        </View>
+      </View>
     </SafeAreaView>
   );
 }
 
-// ── Styles ──────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
+    backgroundColor: colors.navy900,
+  },
+  page: {
+    flex: 1,
     backgroundColor: colors.ink50,
   },
-  header: {
+  podiumHeader: {
+    backgroundColor: colors.navy900,
     paddingHorizontal: layout.screenPadding,
     paddingTop: spacing[2],
-    paddingBottom: spacing[4],
+    paddingBottom: spacing[5],
+    borderBottomLeftRadius: radius.xxl,
+    borderBottomRightRadius: radius.xxl,
   },
   backButton: {
     minHeight: layout.minTapTargetParent,
     justifyContent: 'center',
+    alignSelf: 'flex-start',
   },
   backText: {
     ...typography.label,
-    color: colors.navy700,
+    color: colors.skyLight,
   },
   heading: {
     ...typography.heading1,
-    color: colors.navy900,
-    marginTop: spacing[1],
+    color: colors.white,
+    textAlign: 'center',
   },
-
-  // Tabs
+  subtitle: {
+    ...typography.caption,
+    color: colors.skyLight,
+    textAlign: 'center',
+    marginTop: 2,
+  },
   tabBar: {
     flexDirection: 'row',
-    marginHorizontal: layout.screenPadding,
-    marginBottom: spacing[4],
-    backgroundColor: colors.white,
+    backgroundColor: 'rgba(255,255,255,0.16)',
     borderRadius: radius.lg,
-    padding: spacing[1],
-    ...shadows.elevation1,
+    padding: 4,
+    marginTop: spacing[3],
+    gap: 4,
   },
   tab: {
     flex: 1,
-    paddingVertical: spacing[3],
+    paddingVertical: spacing[2],
     borderRadius: radius.md,
     alignItems: 'center',
   },
   tabActive: {
-    backgroundColor: colors.navy900,
+    backgroundColor: colors.white,
   },
   tabText: {
     ...typography.label,
-    color: colors.ink400,
-  },
-  tabTextActive: {
-    ...typography.label,
     color: colors.white,
   },
-
-  // List
-  listContent: {
+  tabTextActive: {
+    color: colors.navy900,
+    fontFamily: 'Inter_700Bold',
+  },
+  listWrapper: {
+    flex: 1,
     paddingHorizontal: layout.screenPadding,
+    paddingTop: spacing[4],
+  },
+  standingsTitle: {
+    ...typography.heading3,
+    color: colors.navy900,
+    marginBottom: spacing[2],
+  },
+  listContent: {
     paddingBottom: layout.tabBarHeight + spacing[4],
   },
-
-  // Row
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.white,
     borderRadius: radius.lg,
-    padding: spacing[4],
+    padding: spacing[3],
     marginBottom: spacing[2],
+    gap: spacing[3],
     ...shadows.elevation1,
   },
   rowHighlighted: {
     borderWidth: 2,
     borderColor: colors.navy500,
-  },
-  rowWinner: {
-    backgroundColor: colors.cream,
-    borderWidth: 2,
-    borderColor: colors.starGold,
-  },
-
-  rankContainer: {
-    width: 36,
-    alignItems: 'center',
+    backgroundColor: colors.navy50,
   },
   rankText: {
-    ...typography.heading2,
-    color: colors.ink400,
+    ...typography.label,
+    fontFamily: 'Inter_700Bold',
+    color: colors.ink600,
+    width: 28,
+    textAlign: 'center',
   },
-  crownIcon: {
-    fontSize: 24,
-  },
-
-  avatarContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.full,
-    backgroundColor: colors.navy50,
-    justifyContent: 'center',
+  avatarBox: {
+    width: 42,
+    height: 42,
+    borderRadius: radius.md,
+    backgroundColor: colors.ink100,
     alignItems: 'center',
-    marginRight: spacing[3],
+    justifyContent: 'center',
   },
   avatarEmoji: {
-    fontSize: 24,
+    fontSize: 22,
   },
-
-  nameContainer: {
+  nameCol: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing[2],
+  },
   nameText: {
-    ...typography.heading3,
+    ...typography.body1,
+    fontFamily: 'Inter_600SemiBold',
     color: colors.ink950,
+  },
+  youBadge: {
+    backgroundColor: colors.navy900,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+  },
+  youBadgeText: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 10,
+    color: colors.white,
   },
   roleText: {
     ...typography.caption,
-    color: colors.ink400,
+    color: colors.ink600,
   },
-
-  starsContainer: {
-    marginLeft: spacing[2],
+  starPill: {
+    backgroundColor: colors.goldLight,
+    paddingHorizontal: spacing[3],
+    paddingVertical: 5,
+    borderRadius: radius.md,
   },
-  starsText: {
-    ...typography.label,
-    color: colors.starGold,
-    fontSize: 15,
+  starPillText: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 14,
+    color: colors.goldText,
   },
-
-  // Empty
-  emptyContainer: {
-    paddingVertical: spacing[10],
+  emptyBox: {
+    padding: spacing[6],
     alignItems: 'center',
   },
   emptyText: {
-    ...typography.body1,
-    color: colors.ink400,
+    ...typography.body2,
+    color: colors.ink600,
     textAlign: 'center',
   },
 });

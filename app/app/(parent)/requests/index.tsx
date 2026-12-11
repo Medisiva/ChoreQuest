@@ -20,10 +20,9 @@ import { useAuthStore } from '../../../src/stores/authStore';
 import {
   acceptRequest,
   declineRequest,
-  snoozeRequest,
   markRequestComplete,
 } from '../../../src/services/requests';
-import type { FamilyRequest, RequestStatus } from '../../../src/types';
+import type { FamilyRequest } from '../../../src/types';
 
 type Tab = 'pending' | 'accepted' | 'history';
 
@@ -144,7 +143,7 @@ export default function RequestInboxScreen() {
       </View>
 
       {filteredRequests.length > 0 ? (
-        <FlashList data={filteredRequests} renderItem={renderRequest} estimatedItemSize={140} keyExtractor={(i) => i.id} contentContainerStyle={styles.listContent} />
+        <FlashList data={filteredRequests} renderItem={renderRequest} keyExtractor={(i) => i.id} contentContainerStyle={styles.listContent} />
       ) : (
         <View style={styles.emptyState}>
           <Text style={styles.emptyEmoji}>📭</Text>

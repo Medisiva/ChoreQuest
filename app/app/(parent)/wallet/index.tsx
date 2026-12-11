@@ -13,9 +13,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { useRouter } from 'expo-router';
-import { collection, query, where, orderBy, onSnapshot, Timestamp } from 'firebase/firestore';
 import { useState } from 'react';
-import { db } from '../../../src/services/firebase';
+import { subscribeToFamilyStarTransactions } from '../../../src/services/stars';
 import { useFamilyStore } from '../../../src/stores/familyStore';
 import { colors, spacing, radius, typography, shadows, layout } from '../../../src/constants/tokens';
 import type { StarTransaction, TransactionType } from '../../../src/types';
@@ -45,23 +44,14 @@ export default function ParentWalletScreen() {
 
   const starBalance = parentProfile?.starBalance ?? 0;
   const totalEarned = parentProfile?.totalStarsEarned ?? 0;
-  const totalRedeemed = parentProfile?.totalStarsRedeemed ?? 0;
 
-  // Subscribe to star transactions for the family
+  // Subscribe to star transactions for the family via service layer
   useEffect(() => {
     if (!family?.id) return;
 
-    const txnQuery = query(
-      collection(db, 'families', family.id, 'starTransactions'),
-      orderBy('createdAt', 'desc')
-    );
-
-    const unsub = onSnapshot(
-      txnQuery,
-      (snapshot) => {
-        const txns = snapshot.docs.map(
-          (doc) => ({ id: doc.id, ...doc.data() }) as StarTransaction
-        );
+    const unsub = subscribeToFamilyStarTransactions(
+      family.id,
+      (txns) => {
         setTransactions(txns);
         setLoading(false);
       },
@@ -101,7 +91,7 @@ export default function ParentWalletScreen() {
     [children]
   );
 
-  const formatDate = useCallback((timestamp: Timestamp): string => {
+  const formatDate = useCallback((timestamp: { toDate: () => Date }): string => {
     const date = timestamp.toDate();
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
@@ -195,7 +185,6 @@ export default function ParentWalletScreen() {
           <FlashList
             data={transactions}
             renderItem={renderTransaction}
-            estimatedItemSize={70}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.txnList}
           />

@@ -1,13 +1,13 @@
-// S11: GDPR Account Deletion — soft delete family, then schedule hard delete
-// Soft-deletes immediately (isDeleted=true, deletedAt), schedules permanent deletion after 30 days.
+// S11: GDPR Account Deletion — soft delete family, disable tasks in chunked batches,
+// clean up parentProfiles lookup mapping, and delete caller Firebase Auth user.
 
 import { onRequest } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
 import * as admin from "firebase-admin";
 
-const db = admin.firestore();
+const BATCH_LIMIT = 450;
 
-export const deleteFamilyAccount = onRequest(async (req, res) => {
+export const deleteFamilyAccount = onRequest({ cors: true }, async (req, res) => {
   const executionId = `delete-${Date.now()}`;
   logger.info(`[${executionId}] Delete family account started`);
 
@@ -23,45 +23,56 @@ export const deleteFamilyAccount = onRequest(async (req, res) => {
   }
 
   try {
+    const db = admin.firestore();
     const token = authHeader.split("Bearer ")[1];
     const decoded = await admin.auth().verifyIdToken(token);
     const uid = decoded.uid;
 
-    const { familyId, confirmText } = req.body;
+    const { familyId, confirmText } = req.body as {
+      familyId?: string;
+      confirmText?: string;
+    };
     if (!familyId || confirmText !== "DELETE") {
-      res.status(400).json({ error: "familyId required and confirmText must be 'DELETE'" });
+      res
+        .status(400)
+        .json({ error: "familyId required and confirmText must be 'DELETE'" });
       return;
     }
 
     // Verify caller is a member
-    const familyDoc = await db.doc(`families/${familyId}`).get();
+    const familyRef = db.doc(`families/${familyId}`);
+    const familyDoc = await familyRef.get();
     if (!familyDoc.exists) {
       res.status(404).json({ error: "Family not found" });
       return;
     }
 
     const familyData = familyDoc.data();
-    if (!familyData?.memberIds?.includes(uid)) {
+    const memberIds = (familyData?.memberIds as string[] | undefined) ?? [];
+    if (!memberIds.includes(uid)) {
       res.status(403).json({ error: "Not authorized" });
       return;
     }
 
-    // Soft delete: mark family as deleted
-    const batch = db.batch();
-    const familyRef = db.doc(`families/${familyId}`);
-
-    batch.update(familyRef, {
+    // Soft delete family + remove top-level parentProfiles lookup doc
+    const headerBatch = db.batch();
+    headerBatch.update(familyRef, {
       isDeleted: true,
       deletedAt: admin.firestore.Timestamp.now(),
     });
+    headerBatch.delete(db.doc(`parentProfiles/${uid}`));
+    await headerBatch.commit();
 
-    // Disable all tasks
+    // Disable all tasks in chunked batches (safe above 500 tasks)
     const tasksSnap = await db.collection(`families/${familyId}/tasks`).get();
-    for (const taskDoc of tasksSnap.docs) {
-      batch.update(taskDoc.ref, { isActive: false });
+    for (let i = 0; i < tasksSnap.docs.length; i += BATCH_LIMIT) {
+      const chunk = tasksSnap.docs.slice(i, i + BATCH_LIMIT);
+      const batch = db.batch();
+      for (const taskDoc of chunk) {
+        batch.update(taskDoc.ref, { isActive: false });
+      }
+      await batch.commit();
     }
-
-    await batch.commit();
 
     // Delete Firebase Auth user
     try {
@@ -74,7 +85,7 @@ export const deleteFamilyAccount = onRequest(async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: "Account deleted. Data will be permanently removed in 30 days.",
+      message: "Account soft-deleted and all tasks disabled.",
       deletedAt: new Date().toISOString(),
     });
   } catch (error) {
