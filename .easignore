@@ -58,3 +58,8 @@ app/android/
 outputs/
 credentials.json
 .codex/
+PROJECT_DETAILS.local.md
+google-play-service-account.json
+app/google-play-service-account.json
+store/
+graphify-out/

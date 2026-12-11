@@ -12,6 +12,8 @@ dist/
 *.orig.*
 
 # Environment
+.env
+!.env.example
 .env.local
 .env.production
 
@@ -48,3 +50,9 @@ coverage/
 
 # Local verification scratch files
 work/
+
+# Personal credentials/details reference (never commit)
+PROJECT_DETAILS.local.md
+google-play-service-account.json
+app/google-play-service-account.json
+graphify-out/

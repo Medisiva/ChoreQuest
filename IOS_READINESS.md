@@ -24,9 +24,14 @@ Code lives in `Desktop/MyCoding/FamilyQuest/ChoreQuest-1.0.4/ChoreQuest`, on bra
 | iOS Metro/Hermes export after fixes | Passed, exit 0 | `work/ios-readiness-export.log`, `work/ios-readiness-export/metadata.json` |
 | Expo native config introspection | Passed, exit 0 | `work/ios-readiness-native-config.json` |
 | iOS native project generation (`prebuild --no-install`) | Passed, exit 0 | `work/ios-readiness-prebuild.log`, ignored `app/ios/` |
-| CocoaPods install / Xcode compilation | Not run | Xcode and CocoaPods unavailable |
-| iPhone/iPad simulator interaction | Not run | Xcode app and simulator runtime not found |
-| Physical iPhone/iPad testing | Not run | Pending later device testing |
+| CocoaPods install / Xcode compilation | Passed, exit 0 (2026-12-10) | CocoaPods `1.16.2` (113 pods), Xcode `26.4` (`17E192`) Release `arm64` simulator build (`ChoreQuest.app`, 7.87 MB Hermes `main.jsbundle`, aggregated `PrivacyInfo.xcprivacy`) |
+| iPhone/iPad simulator interaction | Partial (startup/relaunch/layout verified; full interactive matrix pending) | Clean launch & visual inspection on **iPhone 17 Pro (iOS 26.4)** and **iPad Pro 13-inch M5 (iOS 26.4)** (`work/ios-sim-evidence/iphone17pro-clean.png`, `ipadpro13-launch.png`); cold terminate/relaunch and `chorequest://` URL scheme verified. Full signed-in interactive matrix awaits Java 21+ for local `demo-chorequest` Firebase emulators (or a disposable validation family) |
+| Physical iPhone/iPad testing | Not run | Pending Apple Developer enrollment, TestFlight build, and physical device testing |
+
+### Simulator Verification Update (2026-12-10, `integration/release` @ `a2a4fa0`)
+- Verified compiled `Info.plist` inside `ChoreQuest.app`: `CFBundleIdentifier = com.chorequest.app`, `CFBundleShortVersionString = 1.0.4`, `MinimumOSVersion = 15.1`, `UIDeviceFamily = [1, 2]`, `NSCameraUsageDescription` and `NSPhotoLibraryUsageDescription` present, no microphone permission, `NSAppTransportSecurity.NSAllowsArbitraryLoads = false`.
+- Verified aggregated `PrivacyInfo.xcprivacy`: `NSPrivacyTracking = false` with Required Reason APIs declared (`FileTimestamp`, `UserDefaults`, `DiskSpace`, `SystemBootTime`).
+- Observed during simulator testing: installing a production-configured build directly over a prior `demo-chorequest` simulator install with stale AsyncStorage Auth state hung on the loading spinner; uninstalling/clean-installing resolved immediately to the login screen. Developers switching between demo-emulator and production builds on the same simulator should uninstall the previous app first.
 
 Generated config includes camera and photo-library explanations and no microphone usage description. The Xcode project targets iPhone and iPad (`TARGETED_DEVICE_FAMILY = 1,2`) and declares iOS 15.1. That is a generated configuration value, not proof of runtime compatibility. Native auth selects the existing AsyncStorage-backed persistence implementation for iOS; real cold-launch persistence still needs testing.
 
