@@ -37,7 +37,7 @@ npm run test:integration
 | Feature graphic `1024×500` PNG | Repo (`store/assets/`) | Ready | `store/assets/play-store-feature-graphic-1024x500.png` (`1024×500`, no alpha) |
 | Phone screenshots (6) | Repo (`store/screenshots/play-phone/`) | Ready | 6 verified `1080×1920` PNGs captured from real app (`demo-chorequest`, synthetic Starlight Family) |
 | Create app & first manual upload of AAB to **Internal testing** | Play Console | Pending | Required once manually before `eas submit` API works |
-| Create dedicated Store Reviewer demo family (`chorequest-prod`) | Firebase / App | Pending | Keep credentials out of Git; paste into Play Console App Access only |
+| Create dedicated Store Reviewer demo family (`chorequest-prod`) | Firebase / App | Done & verified live (`2026-12-12`) | Synthetic `Starlight Review Family` (`wScPyZesFTfMMz0PJg8e`) verified live on `chorequest-prod` (Alex 10★, Mia 25★, Leo 15★, pending approval/reward/request); private credentials saved at ignored `0600` `work/store-reviewer-credentials.private.md` (never commit) |
 | Complete App Content forms (Privacy, Ads=No, Rating, Families, Data Safety) | Play Console | Pending | Exact answers in [play-store-listing.md](./play-store-listing.md) |
 | Internal testing on physical Android device(s) | QA / Family | Pending | Verify install, relaunch persistence, camera/gallery proof, notifications, offline recovery |
 | Promote Internal → Closed testing (if personal account requires 12 testers / 14 days) → Production | Play Console | Pending | Personal Play accounts created after Nov 2023 require 12 opted-in closed testers for 14 continuous days |
