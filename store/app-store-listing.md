@@ -2,7 +2,7 @@
 
 > Target release: **v1.0.4** (`com.medisiva.chorequest`, App Store Connect ID `6833080969`, `supportsTablet: true`, `iOS 15.1+`)
 > EAS Project: `medisivateam/chorequest` (`a130f2f3-ac0b-47e1-97cd-09a324ccdff8`)
-> Latest Signed Production iOS Build: **`46371e93-5837-4223-bdf5-afd4a3be712b`** (`FINISHED` `2026-12-13T12:11:15Z`, `v1.0.4` build `3`, commit `3d5cca9`, includes `ITSAppUsesNonExemptEncryption: false`) — TestFlight auto-submission **`ce045c56-d965-4e55-b097-2a33b43ee14c`** **`FINISHED`** (`2026-12-13T12:11:29Z`, `ascAppId: 6833080969`); prior Build 2 (`b37ce8bf` / `a6ec172c`) and Build 1 (`4ae4866e` / `96a0c2ca`) also delivered
+> Latest Signed Production iOS Build: **`3f66e846-0a35-468c-8155-de42defc64a0`** (`FINISHED` `2026-12-14T18:20:17Z`, `v1.0.4` build `4`, commit `8b0f99a`, Hero Duo icon + `ITSAppUsesNonExemptEncryption: false`) — TestFlight auto-submission **`6c2bf8d4-f434-4430-850b-51dc40b7b332`** **`FINISHED`** (`2026-12-14T18:39:09Z`, `ascAppId: 6833080969`)
 > Privacy Policy URL: `https://chorequest-prod.web.app/privacy.html`
 > Support URL: `https://chorequest-prod.web.app/`
 > Support Email: `sivaprasad.i2@gmail.com`
