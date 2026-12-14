@@ -1,7 +1,6 @@
 # ChoreQuest — Google Play Store Listing & Submission Kit
 
-> Target release: **v1.0.4 (versionCode 9)** — Production AAB (`com.chorequest.app`)
-> EAS Build ID: `c1b199e9-ef6d-4f19-be99-f8458c182b6d` (org `medisivateam`, EAS keystore `38IjlgZubJ`)
+> Target release: **v1.0.4** — Production AAB (`com.medisiva.chorequest` — updated from `com.chorequest.app` because `com.chorequest.app` was already taken on Google Play)
 > Privacy Policy URL: `https://chorequest-prod.web.app/privacy.html`
 > Account Deletion URL: `https://chorequest-prod.web.app/delete-account.html`
 > Support Email: `sivaprasad.i2@gmail.com`

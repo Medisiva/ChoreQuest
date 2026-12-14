@@ -1,6 +1,6 @@
 # ChoreQuest — Dual-Store Release & Automation Checklist (Android + iOS)
 
-> Branch: `integration/release` · Version: `1.0.4` · Android Package: `com.chorequest.app` · iOS Bundle ID: `com.medisiva.chorequest` (App Store Connect ID `6833080969`)
+> Branch: `integration/release` · Version: `1.0.4` · Android Package & iOS Bundle ID: **`com.medisiva.chorequest`** (App Store Connect ID `6833080969`)
 > EAS Org / Project: `medisivateam` / `chorequest` (`a130f2f3-ac0b-47e1-97cd-09a324ccdff8`)
 > Firebase Project: `chorequest-prod`
 
